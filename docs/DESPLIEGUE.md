@@ -22,7 +22,18 @@ Un solo servidor con cuatro contenedores (`compose.yaml`). `app` lleva la web, e
 
 ## 2. Tamaño del servidor
 
-Medido con 4 núcleos: un clip para redes tarda de 0,5 a 2 minutos. El montaje completo de una canción de 4:54 se está midiendo.
+Medido con 4 núcleos y la canción real de 4:54:
+
+| | |
+|---|---|
+| Videoclip completo, vertical 1080p, desde cero | 12 min 25 s |
+| Memoria máxima de la app y FFmpeg | 0,8 GB |
+| Tamaño del videoclip | 166 MB |
+| Un clip para redes | 0,5 a 2 min, unos 8 MB |
+
+Las escenas de esa prueba eran fotos con movimiento de cámara. Repetir un montaje tarda menos: solo rehace lo que cambia.
+
+Cada canción con su videoclip y 12 clips ocupa unos 0,3 GB, y el doble con la copia local. En 160 GB caben más de 200. Con 8 GB de memoria basta para empezar; se recomiendan 16 GB sobre todo porque esa gama trae los 8 núcleos, que son los que acortan el montaje.
 
 | | Mínimo | Recomendado | Muchos artistas |
 |---|---|---|---|
