@@ -67,6 +67,20 @@ Una toma cantada de 5,7 s con `creatify-aurora-2`, hecha desde la web de ElevenL
 
 ⚠ **Sin probar con claves reales:** la generación de vídeo desde la propia aplicación. Con `FAL_KEY` presente, fal.ai es quien hace cantar por defecto. Su SDK no dice qué versión de Aurora usa, así que la calidad puede diferir de las tomas de arriba, hechas con Aurora 2. Los conectores de fal.ai, Veo y Runway siguen sus SDK oficiales, porque su documentación no era accesible desde aquí; la documentación pública de Veo describe de otra forma el envío de la primera imagen, así que es lo primero que hay que comprobar.
 
+## Vídeos para redes
+
+En **Vídeos para redes** eliges canción y cuántos (hasta 30 por tanda, sin límite de tandas). Se montan en tu servidor con FFmpeg: no hay coste por vídeo.
+
+1. **Momentos.** Busca fragmentos de 8 a 30 s que empiezan y acaban en el pulso sin partir una frase. Puntúan más la fuerza de la música, el estribillo, el título en la letra, que se cante al empezar y tener una toma cantada.
+2. **Planos.** Cada toma cantada aprobada va en su frase. Si el estribillo se repite con las mismas palabras y tiempos, y la voz se parece lo suficiente (0,7), la misma toma vale también ahí. En una prueba con 502 trozos distintos de una canción, solo 1 habría pasado la comprobación de voz por error. El resto alterna imágenes, encuadres y movimientos, y evita los primeros planos con la boca cerrada mientras se canta.
+3. **Textos.** Gancho al empezar, letra en tres estilos y texto final.
+4. **Sin copias.** Dos vídeos no pueden enseñar lo mismo sobre la misma música más del 55 % del tiempo. Cuenta también los anteriores y los descartados. Si el material no da para más, hace menos y lo dice.
+5. **Aprobar y programar.** Solo se programan los aprobados, repartidos por días y horas y alternando momentos. A TikTok llegan como borrador.
+
+Los vídeos propios sueltos solo se mezclan si los eliges: si mueven la boca, no seguirán la canción. El vídeo que se rehace o se descarta se borra del disco. En una máquina de 4 núcleos, cada uno tarda entre medio minuto y dos minutos.
+
+**Probado de verdad:** seis vídeos con una canción de 4:54, tres imágenes y dos tomas cantadas.
+
 ## Gasto
 
 - Antes de generar se muestran los segundos, y el servidor rechaza la petición si no coinciden con los aceptados.

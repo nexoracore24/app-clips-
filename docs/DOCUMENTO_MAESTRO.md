@@ -32,12 +32,14 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 | Biblioteca visual permanente | ✅ | Con petición, generador y versión de identidad de cada imagen |
 | Imágenes preparadas para videoclips | ✅ | `video-kit` |
 | Generar logotipos | ⬜ | Se pueden subir |
-| Generar música y voz | ⬜ | |
+| Generar música y voz | ⬜ | La canción se sube |
+| Piloto automático: del artista a la publicación sin intervenir | ⬜ | Cada paso funciona por separado y se lanza a mano |
 | Guion del videoclip al ritmo de la canción | ✅ | Con IA o sin ella |
 | Labios encajados con la música y la letra | 🟡 | Se generan desde la voz sola, se miden y se corrigen; falta probarlo con un vídeo generado de verdad |
 | Escenas animadas y vídeo propio | 🟡 | Falta probar los conectores con una clave real |
 | Edición: cortes, planos, letra en pantalla, color y rótulo | ✅ | |
 | Montaje 16:9, 9:16, borrador y adelanto | ✅ | Se publica solo lo aprobado |
+| Vídeos cortos para redes en serie, sin coste por vídeo | ✅ | Momentos, planos, letra, aprobación y calendario |
 | Crear los perfiles en las redes | 🟡 | Ninguna API oficial permite abrir cuentas: se crean a mano y se conectan |
 | Conexión OAuth y tokens cifrados con renovación automática | ✅ | |
 | Varios artistas y varias cuentas | ✅ | |

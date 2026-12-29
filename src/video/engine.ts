@@ -122,7 +122,7 @@ export const listClips = (artistId: string) => rows(`SELECT c.*, s.title AS song
 // ---------- Edición
 
 async function sceneById(id: string, c?: import('pg').PoolClient) { const s = await one<Scene>('SELECT * FROM video_scenes WHERE id=$1', [id], c); if (!s) throw new UserError('Escena no encontrada', 404); return s; }
-async function faceOf(a: Asset): Promise<Box | null> {
+export async function faceOf(a: Asset): Promise<Box | null> {
   if (a.face) return a.face.box ?? null;
   try { const box = (await faces.analyze(a))[0]?.box ?? null; await db().query('UPDATE assets SET face=$2 WHERE id=$1', [a.id, { box }]); return box; } catch { return null; }
 }

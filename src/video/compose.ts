@@ -8,7 +8,7 @@ import { mediaPath, type Asset } from '../core/media.ts';
 import type { Box } from '../visual/faces.ts';
 import type { Motion } from './plan.ts';
 import type { Frame } from './providers/types.ts';
-import type { Line } from './song.ts';
+import type { Line, Word } from './song.ts';
 
 const run = promisify(execFile);
 export const FPS = 30;
@@ -26,13 +26,13 @@ export const frame = (ms: number) => Math.round(ms * FPS / 1000);
 export interface Segment {
   kind: 'image' | 'video' | 'blank'; file?: string; width?: number; height?: number; face?: Box | null; motion: Motion;
   /** Segundo del vídeo de origen en el que empieza. Negativo: se congela el primer fotograma. */
-  from: number; frames: number; fadeIn?: 'black' | 'white'; fadeOut?: boolean;
+  from: number; frames: number; /** Encuadre más cerrado sobre la misma imagen. */ zoom?: number; fadeIn?: 'black' | 'white'; fadeOut?: boolean;
 }
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)), even = (n: number) => 2 * Math.round(n / 2), n4 = (n: number) => n.toFixed(5);
 
 /** Mayor recorte con la forma pedida, con el rostro dentro y algo por encima del centro. Valores de 0 a 1. */
-export function cover(w: number, h: number, ratio: number, face?: Box | null) {
-  const cw = Math.min(w, h * ratio) / w, ch = Math.min(h, w / ratio) / h, cx = face ? face.x + face.w / 2 : 0.5, cy = face ? face.y + face.h / 2 : 0.5;
+export function cover(w: number, h: number, ratio: number, face?: Box | null, zoom = 1) {
+  const cw = Math.min(w, h * ratio) / w / zoom, ch = Math.min(h, w / ratio) / h / zoom, cx = face ? face.x + face.w / 2 : 0.5, cy = face ? face.y + face.h / 2 : 0.5;
   return { x: clamp(cx - cw / 2, 0, 1 - cw), y: clamp(cy - ch * (face ? 0.42 : 0.5), 0, 1 - ch), w: cw, h: ch };
 }
 /** Encuadre inicial y final de cada movimiento, dentro del recorte. */
@@ -44,7 +44,7 @@ export function moves(m: Motion, focus: { x: number; y: number }) {
 function filters(s: Segment, W: number, H: number, look: Look): string {
   const out: string[] = [];
   if (s.kind === 'image') {
-    const c = cover(s.width!, s.height!, W / H, s.face), SW = even(W * 1.25), SH = even(H * 1.25);
+    const c = cover(s.width!, s.height!, W / H, s.face, s.zoom), SW = even(W * 1.25), SH = even(H * 1.25);
     const focus = s.face ? { x: clamp((s.face.x + s.face.w / 2 - c.x) / c.w, 0, 1), y: clamp((s.face.y + s.face.h / 2 - c.y) / c.h, 0, 1) } : { x: .5, y: .5 };
     const [a, b] = moves(s.motion, focus), p = `min(on/${Math.max(1, s.frames - 1)},1)`, e = (from: number, to: number, D: string) => `'${D}*(${n4(from)}+(${n4(to - from)})*${p})'`;
     const L = [a.x, b.x] as const, R = [a.x + a.z, b.x + b.z] as const, T = [a.y, b.y] as const, B = [a.y + a.z, b.y + b.z] as const;
@@ -96,6 +96,36 @@ export function subtitles(p: { w: number; h: number; from: number; to: number; l
     let t = a; const text = l.words.map((w) => { const wait = Math.max(0, Math.round((w.start - t) * 100)), dur = Math.max(1, Math.round((w.end - Math.max(w.start, t)) * 100)); t = Math.max(t, w.start) + dur / 100; return `${wait ? `{\\k${wait}}` : ''}{\\kf${dur}}${plain(w.text)}`; }).join(' ');
     say('Letra', a - p.from, b - p.from, text);
   });
+  return out.join('\n');
+}
+
+export const LYRIC_STYLES = { karaoke: 'Se ilumina al cantar', words: 'Palabras grandes', box: 'Frase con fondo', none: 'Sin letra' } as const;
+export type LyricStyle = keyof typeof LYRIC_STYLES;
+/** Textos de un vídeo corto: gancho arriba, letra en la zona que las redes no tapan y cierre opcional. */
+export function shortText(p: { w: number; h: number; from: number; to: number; lines: Line[]; style: LyricStyle; hook: string; credit: string; ending: string }): string {
+  const u = Math.min(p.w, p.h) / 1080, tall = p.h > p.w, size = (n: number) => Math.round(n * u), side = Math.round(p.w * 0.1), low = Math.round(p.h * (tall ? 0.26 : 0.1)), top = Math.round(p.h * (tall ? 0.12 : 0.07)), len = p.to - p.from;
+  const style = (name: string, px: number, align: number, v: number, box = false, line = 2) => `Style: ${name},Inter,${size(px)},&H00FFFFFF,&H70FFFFFF,${box ? '&H30000000' : '&H50000000'},&H64000000,-1,0,0,0,100,100,0,0,${box ? 3 : 1},${(box ? 14 : line) * u},${box ? 0 : (2 * u).toFixed(1)},${align},${side},${side},${v},1`;
+  const out = ['[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${p.w}`, `PlayResY: ${p.h}`, 'WrapStyle: 0', 'ScaledBorderAndShadow: yes', '', '[V4+ Styles]', 'Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding',
+    style('Letra', 70, 2, low, false, 3), style('Caja', 62, 2, low, true), style('Grande', 104, 2, low, false, 5), style('Gancho', 72, 8, top, false, 4), style('Credito', 46, 8, top), '', '[Events]', 'Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text'];
+  const say = (st: string, a: number, b: number, t: string) => { a = Math.max(0, a); b = Math.min(len, b); if (b - a >= 0.12) out.push(`Dialogue: 0,${stamp(a)},${stamp(b)},${st},,0,0,0,,${t}`); };
+  const endAt = p.ending ? len - Math.min(2.6, len / 3) : len;
+  if (p.hook) say('Gancho', 0.05, Math.min(3.4, endAt), `{\\fad(120,250)}${plain(p.hook)}`); else say('Credito', 0.3, Math.min(3.6, endAt), `{\\fad(250,300)}${plain(p.credit)}`);
+  if (p.ending) say('Gancho', endAt, len, `{\\fad(200,0)}${plain(p.ending)}`);
+  if (p.style === 'none') return out.join('\n');
+  const lines = p.lines.filter((l) => l.end > p.from && l.start < p.to);
+  if (p.style !== 'words') {
+    const body = subtitles({ ...p, lines }).split('\n').filter((x) => x.startsWith('Dialogue:'));
+    // Mismos tiempos que en el videoclip; con fondo, la frase va entera porque el relleno tapa el efecto.
+    return [...out, ...body.map((x) => p.style === 'box' ? x.replace(',Letra,', ',Caja,').replace(/\{\\kf?\d+\}/g, '') : x)].join('\n');
+  }
+  for (const [i, l] of lines.entries()) {
+    const groups: Word[][] = [];
+    for (const w of l.words) { const g = groups.at(-1); if (g && g.length < 3 && [...g, w].map((x) => x.text).join(' ').length <= 15) g.push(w); else groups.push([w]); }
+    groups.forEach((g, k) => g.forEach((w, j) => {
+      const until = g[j + 1]?.start ?? groups[k + 1]?.[0]!.start ?? Math.min(l.end + 0.3, lines[i + 1]?.start ?? Infinity), t = g.map((x, n) => n === j ? `{\\1c&H5EE1FF&}${plain(x.text)}{\\1c&HFFFFFF&}` : plain(x.text)).join(' ');
+      say('Grande', w.start - p.from, until - p.from, `${j ? '' : '{\\fscx86\\fscy86\\t(0,90,\\fscx100\\fscy100)}'}${t}`);
+    }));
+  }
   return out.join('\n');
 }
 

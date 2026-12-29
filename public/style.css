@@ -46,3 +46,4 @@ button.p{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}butt
 .still{width:160px;aspect-ratio:16/9;object-fit:cover;border-radius:var(--r);background:var(--line);flex:none}.still.empty{display:grid;place-items:center;font-size:.8rem;color:var(--mute)}.lyric{font-style:italic}
 .take{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}.take .shot{max-height:300px;margin:8px 0}.scene form.row{margin-top:10px}audio{width:100%;margin:6px 0 12px}summary{cursor:pointer}
 @media(max-width:640px){.still{width:104px}.scene .row>.grow:is(span,b),h1.grow{flex-basis:100%}.scene form label.grow{flex-basis:45%}}
+.shot.short{max-height:420px;margin-top:8px}

@@ -3,6 +3,7 @@ import { accountSyncHandler, enqueueMetrics, metricsHandler, MIN_POSTS_FOR_INSIG
 import { exportsHandler } from '../visual/exports.ts';
 import { imageHandler } from '../visual/studio.ts';
 import { renderHandler, storyboardHandler, takeHandler } from '../video/engine.ts';
+import { shortHandler } from '../video/shorts.ts';
 import { voiceHandler } from '../video/song.ts';
 import { dispatchDue, publishHandler } from '../social/publisher.ts';
 import { db, rows } from './db.ts';
@@ -12,7 +13,7 @@ import { enqueue, type Handler } from './queue.ts';
 
 export const handlers: Record<string, Handler> = {
   publish: publishHandler, metrics: metricsHandler, account_sync: accountSyncHandler, plan: planHandler, recommend: recommendHandler,
-  voice: voiceHandler, storyboard: storyboardHandler, take: takeHandler, render: renderHandler,
+  voice: voiceHandler, storyboard: storyboardHandler, take: takeHandler, render: renderHandler, short: shortHandler,
   image: imageHandler, image_exports: exportsHandler,
   vertical: {
     async run(job) { const a = await makeVertical(job.payload.assetId); await notify('info', 'Versión vertical lista', a.title); },

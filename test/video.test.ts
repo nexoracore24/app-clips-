@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import zlib from 'node:zlib';
-import { account, artist, calls, drain, dropped, json, network, tmp, unexpected, type Req } from './helpers.ts';
+import { account, artist, calls, drain, dropped, json, network, tmp, unexpected, video, type Req } from './helpers.ts';
 const { buildServer } = await import('../src/api/server.ts');
 const { closeDb, db, one, rows } = await import('../src/core/db.ts');
 const { ingest, mediaPath } = await import('../src/core/media.ts');
@@ -13,7 +13,9 @@ const { analyze, compareLips, RATE, vowels } = await import('../src/video/audio.
 const { cuts } = await import('../src/video/plan.ts');
 const { parseLrc, toLines, unzip } = await import('../src/video/song.ts');
 const { takeStart } = await import('../src/video/engine.ts');
-const { cover, subtitles } = await import('../src/video/compose.ts');
+const { cover, shortText, subtitles } = await import('../src/video/compose.ts');
+const { alike, LENGTHS, moments, planShorts, repeats, shoot, TOO_ALIKE, random } = await import('../src/video/shorts-plan.ts');
+const { spread } = await import('../src/video/shorts.ts');
 
 const app = await buildServer(), url = await app.listen({ port: 0, host: '127.0.0.1' });
 let cookie = '';
@@ -287,4 +289,83 @@ test('Editar: mover un corte arrastra a la escena vecina; dividir y unir conserv
   await ok(`scenes/${y.id}/merge`, {}); n = await clipOf(id); assert.equal(n.scenes.length, d.scenes.length); assert.equal(n.scenes.at(-1).end_ms, DUR * 1000);
   const stranger = await setup({ voice: false }); assert.equal((await req(`scenes/${x.id}`, { image_asset_id: stranger.close.id }, 'PATCH')).status, 400, 'imagen de otro artista');
   assert.equal((await rows('SELECT 1 FROM video_scenes WHERE clip_id=$1 AND end_ms<=start_ms', [id])).length, 0);
+});
+
+// ---------- Vídeos para redes
+
+const beats = (n: number, s = 0.5) => Array.from({ length: n }, (_, i) => i * s);
+const SONG = { analysis: { duration: 120, bpm: 120, beats: beats(240), downbeats: beats(60, 2), energy: Array.from({ length: 120 }, (_, i) => i >= 60 && i < 90 ? 1 : 0.4), sections: [{ start: 0, end: 60, energy: 'low' as const }, { start: 60, end: 90, energy: 'high' as const }, { start: 90, end: 120, energy: 'medium' as const }] },
+  lines: Array.from({ length: 24 }, (_, i) => toLines(i >= 13 && i < 15 ? 'luna de papel' : `frase numero ${i} distinta`, (i >= 13 && i < 15 ? 'luna de papel' : `frase numero ${i} distinta`).split(' ').map((text, k) => ({ text, start: 4 + i * 4.6 + k * 0.7, end: 4 + i * 4.6 + k * 0.7 + 0.6 })))[0]!), title: 'Luna de papel', pace: 'medium' as const, loose: [] };
+const material = { ...SONG, ranges: SONG.lines.map((l) => [l.start, l.end] as [number, number]), anchors: [{ assetId: 'canta', from: 64, to: 67, at: 0.4 }], stills: ['a', 'b', 'c', 'd'].map((id) => ({ id, framings: [1, 1.35].map((zoom) => ({ zoom, mouth: zoom > 1 })) })) };
+
+test('Vídeos para redes: fragmentos sin partir frases, sin huecos, con la toma en su sitio y distintos entre sí', () => {
+  for (const w of moments(material, LENGTHS.mix)) { assert.ok(w.to - w.from >= 7.9 && w.to - w.from <= 30.1); for (const l of material.lines) assert.ok(!(l.start < w.from - 0.05 && l.end > w.from + 0.05) && !(l.start < w.to - 0.05 && l.end > w.to + 0.05), `${w.from}-${w.to} parte «${l.text}»`); }
+  assert.ok(moments(material, LENGTHS.medium).reduce((a, b) => b.score > a.score ? b : a).from >= 55, 'el mejor está en la parte con más fuerza');
+  const plans = planShorts(material, { count: 12, length: 'mix', seed: 3 }); assert.equal(plans.length, 12);
+  for (const [i, p] of plans.entries()) {
+    assert.equal(p.shots[0]!.startMs, Math.round(p.from * 1000)); assert.equal(p.shots.at(-1)!.endMs, Math.round(p.to * 1000));
+    p.shots.forEach((s, k) => { const n = p.shots[k + 1]; assert.ok(s.endMs - s.startMs >= 690, `plano de ${s.endMs - s.startMs} ms`); if (n) { assert.equal(n.startMs, s.endMs); assert.ok(n.assetId !== s.assetId, 'misma imagen seguida'); } if (s.assetId === 'canta') assert.equal(s.atMs - 400, s.startMs - 64000, 'la toma va con su frase'); });
+    for (const o of plans.slice(i + 1)) assert.ok(alike(p, o) <= TOO_ALIKE);
+  }
+  assert.ok(plans.some((p) => p.shots.some((s) => s.assetId === 'canta')));
+  for (let s = 0; s < 40; s++) for (const from of [63.5, 64.3, 58, 66.4]) { const x = shoot(material, { from, to: from + 9.3 }, random(s)); assert.ok(x.every((y, k) => y.endMs - y.startMs >= 690 && (!k || x[k - 1]!.endMs === y.startMs))); }
+});
+
+test('Vídeos para redes: con poco material hace menos y no copias; recuerda los anteriores', () => {
+  const poor = { ...material, anchors: [], stills: [{ id: 'a', framings: [{ zoom: 1, mouth: false }] }] }, one = planShorts(poor, { count: 30, length: 'long', seed: 1 });
+  assert.ok(one.length > 0 && one.length < 30, `${one.length}`); assert.equal(planShorts(poor, { count: 30, length: 'long', seed: 2, before: one }).length, 0);
+});
+
+test('El mismo estribillo más adelante se reconoce por sus palabras y sus tiempos', () => {
+  const at = (from: number, text: string, gap = 0.5) => toLines(text, text.split(' ').map((t, i) => ({ text: t, start: from + i * gap, end: from + i * gap + 0.4 })))[0]!;
+  const chorus = 'Baila conmigo esta noche', L = [at(10, chorus), at(20, 'otra cosa muy distinta'), at(40, '¡baila conmigo esta noche!'), at(60, chorus, 0.8)];
+  assert.deepEqual(repeats(L, 9.8, 12).map(Math.round), [30], 'la tercera vuelta es más lenta y no vale'); assert.deepEqual(repeats(L, 20, 22), []);
+});
+
+test('Textos de los vídeos cortos: gancho, cierre y palabra resaltada; nada fuera del vídeo', () => {
+  const ass = shortText({ w: 1080, h: 1920, from: 8, to: 17, lines: toLines(LYRICS, spoken(8)), style: 'words', hook: '¿Quién {eres}?', credit: 'Luna · Papel', ending: 'Ya disponible' }), d = ass.split('\n').filter((x) => x.startsWith('Dialogue'));
+  assert.ok(d[0]!.includes('¿Quién eres?')); assert.ok(!ass.includes('Luna · Papel')); assert.ok(ass.includes('Ya disponible')); assert.equal(d.filter((x) => x.includes(',Grande,')).length, 9, 'una por palabra cantada dentro del vídeo');
+  for (const x of d) assert.ok(x.split(',')[2]! <= '0:00:09.00', x);
+});
+
+test('Los vídeos programados alternan momentos y canciones', () => {
+  const v = (song_id: string, from_ms: number) => ({ song_id, from_ms, to_ms: from_ms + 10000 }); assert.deepEqual(spread([v('x', 0), v('x', 5000), v('x', 30000), v('y', 0)]).map((s) => s.song_id + s.from_ms), ['x0', 'y0', 'x5000', 'x30000']);
+});
+
+test('Vídeos para redes, de principio a fin: crear, montar y cambiar textos sin gastar', async () => {
+  const s = await setup(); await db().query('UPDATE songs SET lyric_lines=$2 WHERE id=$1', [s.song.id, JSON.stringify(toLines(LYRICS, spoken(8)))]);
+  const mat = await ok(`artists/${s.a.id}/shorts/material?songId=${s.song.id}`); assert.deepEqual([mat.images, mat.singing, mat.synced], [2, 0, true]);
+  const made = await ok(`artists/${s.a.id}/shorts`, { songId: s.song.id, count: 1, length: 'short', hooks: ['¿Te quedas?'] }); assert.equal(made.made, 1); await drain();
+  const get = async () => (await ok(`artists/${s.a.id}/shorts`))[0]; let x = await get(); assert.equal(x.status, 'review', x.error_message); assert.equal(x.hook, '¿Te quedas?'); assert.ok(x.caption.includes('Luna de papel · Luna'));
+  const a = await one('SELECT * FROM assets WHERE id=$1', [x.asset_id]), [v, au] = probe(mediaPath(a.file)), len = (x.to_ms - x.from_ms) / 1000; assert.deepEqual([v.width, v.height, a.review], [1080, 1920, 'pending']); assert.ok(Math.abs(Number(v.nb_read_frames) - len * 30) <= 1); assert.ok(Math.abs(Number(au.duration) - len) < 0.06);
+  // Cambiar solo el pie no obliga a montar; cambiar el gancho sí, y borra el anterior.
+  await ok(`shorts/${x.id}`, { caption: 'Otro pie' }, 'PATCH'); assert.equal((await get()).status, 'review');
+  await ok(`shorts/${x.id}`, { hook: 'Otro gancho' }, 'PATCH'); x = await get(); assert.deepEqual([x.status, x.hook, x.caption], ['queued', 'Otro gancho', 'Otro pie']); assert.ok(!fs.existsSync(mediaPath(a.file)));
+  assert.equal((await req(`shorts/${x.id}/again`, {})).status, 409, 'mientras se monta no se toca');
+  const other = await setup({ voice: false }); assert.equal((await req(`artists/${other.a.id}/shorts`, { songId: s.song.id, count: 1 })).status, 400, 'canción de otro artista');
+  assert.equal(calls.length, 0, 'ninguna llamada de pago');
+});
+
+test('Vídeos para redes: se programan solo los aprobados, repartidos, y un doble toque no duplica', async () => {
+  const s = await setup({ voice: false }), { ids } = await ok(`artists/${s.a.id}/shorts`, { songId: s.song.id, count: 3, length: 'short' }); assert.equal(ids.length, 3); await db().query('DELETE FROM jobs');
+  for (const id of ids) { const v = await video(s.a.id); await db().query(`UPDATE assets SET review='pending' WHERE id=$1`, [v.id]); await db().query(`UPDATE shorts SET status='review', asset_id=$2 WHERE id=$1`, [id, v.id]); }
+  const acc = await account(s.a.id, 'facebook'), yt = await account(s.a.id, 'youtube'), tk = await account(s.a.id, 'tiktok'), when = { ids, accountIds: [acc.id, yt.id, tk.id], from: new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), perDay: 1 };
+  assert.equal((await req(`artists/${s.a.id}/shorts/schedule`, when)).status, 409, 'sin aprobar no se programa');
+  await ok('shorts/review', { ids: ids.slice(0, 2), action: 'approve' });
+  const both = await Promise.all([req(`artists/${s.a.id}/shorts/schedule`, when), req(`artists/${s.a.id}/shorts/schedule`, when)]); assert.deepEqual(both.map((x) => x.status).sort(), [200, 409], 'un doble toque no duplica');
+  const t = await rows('SELECT t.*, x.platform FROM post_targets t JOIN social_accounts x ON x.id=t.account_id WHERE x.artist_id=$1', [s.a.id]); assert.equal(t.length, 6); assert.ok(t.every((x) => x.status === 'scheduled')); assert.equal(new Set(t.map((x) => x.scheduled_at.toISOString())).size, 2, 'un vídeo por día');
+  assert.ok(t.find((x) => x.platform === 'youtube').title.includes('Luna de papel')); assert.equal(t.find((x) => x.platform === 'tiktok').format, 'draft', 'TikTok directo exige consentimiento en cada vídeo');
+  assert.equal((await req(`shorts/${ids[0]}`, { hook: 'x' }, 'PATCH')).status, 409, 'ya programado no se cambia'); assert.equal((await req('shorts/review', { ids: [ids[0]], action: 'reject' })).status, 409);
+  assert.equal((await ok(`artists/${s.a.id}/shorts`)).find((x: any) => x.id === ids[0]).posts.length, 3); assert.equal(calls.length, 0);
+});
+
+test('Vídeos para redes: la toma cantada aprobada se usa en su frase; otra versión cambia los planos y descartar borra el archivo', async () => {
+  const s = await setup(), d = await clip(s, { sing: 0 }), x = d.scenes.find((y: any) => y.start_ms >= 8000)!, f = path.join(tmp, 'toma-propia.mp4');
+  if (!fs.existsSync(f)) execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=720x1280:d=9:r=30', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', f]);
+  const take = await ingest(fs.createReadStream(f), { artistId: s.a.id, title: 'canta', aiGenerated: true }); await ok(`scenes/${x.id}`, { mode: 'footage', footage_asset_id: take.id, footage_offset_ms: 300 }, 'PATCH');
+  assert.equal((await ok(`artists/${s.a.id}/shorts/material?songId=${s.song.id}`)).singing, 1);
+  const { ids: [id] } = await ok(`artists/${s.a.id}/shorts`, { songId: s.song.id, count: 1, length: 'short', look: 'mix' }), get = () => one('SELECT * FROM shorts WHERE id=$1', [id]); let v = await get();
+  const shot = v.shots.find((y: any) => y.assetId === take.id); assert.ok(shot, 'usa la toma'); assert.equal(shot.atMs - 300, shot.startMs - x.start_ms); assert.equal(v.lyrics, 'none', 'sin letra colocada no hay letra');
+  await drain(); const old = (await get()).asset_id; await ok(`shorts/${id}/again`, {}); await drain(); const n = await get(); assert.equal(n.status, 'review', n.error_message); assert.notEqual(n.asset_id, old); assert.equal(n.from_ms, v.from_ms); assert.notDeepEqual(n.shots, v.shots); assert.equal(await one('SELECT 1 FROM assets WHERE id=$1', [old]), undefined);
+  const { file } = await one('SELECT file FROM assets WHERE id=$1', [n.asset_id]); await ok('shorts/review', { ids: [id], action: 'reject' }); assert.ok(!fs.existsSync(mediaPath(file))); assert.equal((await ok(`artists/${s.a.id}/shorts`)).length, 0);
 });

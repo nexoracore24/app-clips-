@@ -4,10 +4,11 @@ import { aiConfigured } from '../artists/ai.ts';
 import { config } from '../core/config.ts';
 import { db } from '../core/db.ts';
 import { UserError } from '../core/errors.ts';
-import { LOOKS } from './compose.ts';
+import { LOOKS, LYRIC_STYLES } from './compose.ts';
 import { clipById, createClip, createImages, createRender, createTakes, detail, editScene, listClips, mergeScene, nudge, replan, reviewRender, reviewTake, splitScene } from './engine.ts';
 import { MOTIONS, SINGABLE, VIDEO_SHOTS, type Motion } from './plan.ts';
 import { pickVideoModel, videoProviders } from './providers/registry.ts';
+import { createShorts, editShort, listShorts, MAX_SHORTS, reviewShorts, scheduleShorts, SHORT_FORMATS, shortsMaterial } from './shorts.ts';
 import { attachVoice, editSong, prepareVoice, voiceToolsConfigured } from './song.ts';
 
 const id = z.uuid(), Id = z.object({ id });
@@ -20,7 +21,7 @@ export function videoStatus() {
   const current = (mode: 'animate' | 'lipsync') => { try { const m = pickVideoModel(mode); return `${m.provider.label} · ${m.model.label}`; } catch { return null; } };
   return { animate: current('animate'), lipsync: current('lipsync'), voiceTools: voiceToolsConfigured(), dailySeconds: config.videoDailySeconds, singable: SINGABLE, shots: VIDEO_SHOTS,
     providers: videoProviders.map((p) => ({ id: p.id, label: p.label, env: p.env, configured: p.configured(), models: p.models })),
-    motions: Object.entries(MOTIONS).map(([k, v]) => ({ id: k, label: v.label })), looks: Object.entries(LOOKS).map(([k, v]) => ({ id: k, label: v.label })) };
+    motions: Object.entries(MOTIONS).map(([k, v]) => ({ id: k, label: v.label })), maxShorts: MAX_SHORTS, shortFormats: SHORT_FORMATS, lyricStyles: Object.entries(LYRIC_STYLES).map(([id, label]) => ({ id, label })), looks: Object.entries(LOOKS).map(([k, v]) => ({ id: k, label: v.label })) };
 }
 const director = (d?: string) => { if (d === 'ai' && !aiConfigured()) throw new UserError('Falta conectar la IA: define ANTHROPIC_API_KEY, o usa el guion automático.', 503); };
 
@@ -64,4 +65,15 @@ export function videoRoutes(app: FastifyInstance) {
     return { ok: true };
   });
   app.post('/api/renders/:id/:action', async (req) => { const p = z.object({ id, action: z.enum(['approve', 'reject']) }).parse(req.params); await reviewRender(p.id, p.action); return { ok: true }; });
+
+  // ---- Vídeos para redes
+  const Look = z.enum(Object.keys(LOOKS) as [keyof typeof LOOKS]), Lyrics = z.enum(Object.keys(LYRIC_STYLES) as [keyof typeof LYRIC_STYLES]), text = z.string().trim().max(90), ids = z.array(id).min(1).max(200);
+  app.get('/api/artists/:id/shorts', (req) => listShorts(Id.parse(req.params).id));
+  app.get('/api/artists/:id/shorts/material', (req) => { const b = z.object({ songId: id, format: Format.default('9:16') }).parse(req.query); return shortsMaterial(Id.parse(req.params).id, b.songId, b.format); });
+  app.post('/api/artists/:id/shorts', (req) => createShorts(Id.parse(req.params).id, z.object({ songId: id, count: z.number().int().min(1).max(MAX_SHORTS), length: z.enum(['short', 'medium', 'long', 'mix']).default('mix'), format: Format.default('9:16'), pace: settings.pace.default('medium'),
+    lyrics: z.union([Lyrics, z.literal('mix')]).default('mix'), look: z.union([Look, z.literal('mix')]).default('none'), hooks: z.array(text.min(1)).max(MAX_SHORTS).default([]), ending: text.default(''), videoIds: z.array(id).max(20).default([]) }).parse(req.body)));
+  app.post('/api/artists/:id/shorts/schedule', (req) => scheduleShorts(Id.parse(req.params).id, z.object({ ids, accountIds: z.array(id).min(1).max(20), from: z.iso.date(), perDay: z.number().int().min(1).max(5).default(1), everyDays: z.number().int().min(1).max(30).default(1), hour: z.number().int().min(0).max(23).optional() }).parse(req.body)));
+  app.post('/api/shorts/review', (req) => { const b = z.object({ ids, action: z.enum(['approve', 'reject']) }).parse(req.body); return reviewShorts(b.ids, b.action); });
+  app.patch('/api/shorts/:id', async (req) => { await editShort(Id.parse(req.params).id, z.object({ hook: text.optional(), ending: text.optional(), caption: z.string().trim().max(2000).optional(), lyrics: Lyrics.optional(), look: Look.optional() }).parse(req.body)); return { ok: true }; });
+  app.post('/api/shorts/:id/again', async (req) => { await editShort(Id.parse(req.params).id, {}, true); return { ok: true }; });
 }
