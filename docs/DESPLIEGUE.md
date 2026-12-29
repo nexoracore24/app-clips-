@@ -51,7 +51,7 @@ La GPU no hace falta porque la canción, las imágenes y el canto los generan lo
 | Servidor y dominio | Que la app funcione y las redes puedan conectarse | Sí |
 | ElevenLabs Creator | Letra, canción, voz separada e imágenes | Sí |
 | fal.ai | Que el artista cante y se mueva | Para animar |
-| Anthropic | Mejores letras, artistas inventados, guion, textos y recomendaciones | Para el piloto completo |
+| OpenAI (ChatGPT) o Anthropic (Claude) | Mejores letras, artistas inventados, guion, textos y recomendaciones | Para el piloto completo |
 | Meta, TikTok y Google | Publicar y ver estadísticas | Gratis; exigen registrar la app y, en parte, pasar su revisión |
 | Almacenamiento externo | Segunda copia | Muy recomendable |
 | Vigilante externo (p. ej. UptimeRobot) | Avisar si se cae el servidor entero | Muy recomendable |
@@ -104,10 +104,10 @@ Van en `.env`, en el servidor (`.env.example` las explica todas). Nunca por chat
 | Grupo | Variables |
 |---|---|
 | Obligatorias | `APP_PASSWORD` `ENCRYPTION_KEY` `POSTGRES_PASSWORD` `BACKUP_PASSPHRASE` `DOMAIN` |
-| Motores | `ELEVENLABS_API_KEY` `FAL_KEY` `ANTHROPIC_API_KEY`; opcionales `GEMINI_API_KEY` `OPENAI_API_KEY` `BFL_API_KEY` `RUNWAYML_API_SECRET` |
+| Motores | `ELEVENLABS_API_KEY` `FAL_KEY` y `OPENAI_API_KEY` o `ANTHROPIC_API_KEY`; opcionales `GEMINI_API_KEY` `BFL_API_KEY` `RUNWAYML_API_SECRET` |
 | Redes | `INSTAGRAM_APP_ID/SECRET` `META_APP_ID/SECRET` `TIKTOK_CLIENT_KEY/SECRET` `GOOGLE_CLIENT_ID/SECRET` |
 | Topes | `MUSIC_DAILY_LIMIT` `IMAGE_DAILY_LIMIT` `VIDEO_DAILY_SECONDS` `IMAGE_USD` |
-| Elegir motor | `MUSIC_MODEL` `IMAGE_MODEL` `VIDEO_MODEL` `LIPSYNC_MODEL` |
+| Elegir motor | `AI_PROVIDER` `OPENAI_MODEL` `MUSIC_MODEL` `IMAGE_MODEL` `VIDEO_MODEL` `LIPSYNC_MODEL` |
 | Servidor | `ALERT_URL` `APP_MEMORY` `VIDEO_FAST` `BACKUP_KEEP_DAYS` |
 
 La clave de ElevenLabs necesita permiso de música, separación de voz (*audio isolation*), alineación (*forced alignment*), transcripción e imágenes. Pon un límite de gasto en cada proveedor que lo ofrezca.

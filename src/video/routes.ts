@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { aiConfigured } from '../artists/ai.ts';
+import { aiConfigured, NO_AI } from '../artists/ai.ts';
 import { config } from '../core/config.ts';
 import { db } from '../core/db.ts';
 import { UserError } from '../core/errors.ts';
@@ -23,7 +23,7 @@ export function videoStatus() {
     providers: videoProviders.map((p) => ({ id: p.id, label: p.label, env: p.env, configured: p.configured(), models: p.models })),
     motions: Object.entries(MOTIONS).map(([k, v]) => ({ id: k, label: v.label })), maxShorts: MAX_SHORTS, shortFormats: SHORT_FORMATS, lyricStyles: Object.entries(LYRIC_STYLES).map(([id, label]) => ({ id, label })), looks: Object.entries(LOOKS).map(([k, v]) => ({ id: k, label: v.label })) };
 }
-const director = (d?: string) => { if (d === 'ai' && !aiConfigured()) throw new UserError('Falta conectar la IA: define ANTHROPIC_API_KEY, o usa el guion automático.', 503); };
+const director = (d?: string) => { if (d === 'ai' && !aiConfigured()) throw new UserError(`${NO_AI} O usa el guion automático.`, 503); };
 
 export function videoRoutes(app: FastifyInstance) {
   app.patch('/api/songs/:id', async (req) => {

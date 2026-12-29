@@ -43,7 +43,7 @@ const pages = {
       ${!S.artists.length && html`<div class="card"><h3>Empieza por un artista</h3><p>Trae uno tuyo o deja que la IA invente uno. Puedes tener de los dos a la vez.</p><a href="#artistas">Ir a Artistas</a></div>`}
       ${(missing.length || !S.status.ai || !S.status.https) && html`<div class="note"><b>Falta configurar</b>
         ${missing.length > 0 && html`<p>Redes sin credenciales: ${missing.map((m) => m.label).join(', ')}. <a href="#cuentas">Ver cómo</a></p>`}
-        ${!S.status.ai && html`<p>La IA no está conectada (ANTHROPIC_API_KEY). Todo lo manual funciona.</p>`}
+        ${!S.status.ai && html`<p>La IA no está conectada (OPENAI_API_KEY o ANTHROPIC_API_KEY). Todo lo manual funciona.</p>`}
         ${!S.status.https && html`<p>PUBLIC_URL no es HTTPS: las redes no podrán conectarse ni descargar tus archivos.</p>`}</div>`}
       ${proposed.length > 0 && html`<h2>Artistas propuestos por la IA</h2><div class="grid">${proposed.map(artistCard)}</div>`}
       ${busy.length > 0 && html`<h2>Producciones</h2>${busy.map(prodCard)}`}
@@ -113,8 +113,8 @@ const pages = {
         <div class="row"><label class="grow">Título (opcional)<input name="title" maxlength="200"></label><label>Duración<select name="seconds">${[[60, '1:00'], [90, '1:30'], [120, '2:00'], [150, '2:30'], [180, '3:00'], [240, '4:00']].map(([v, l]) => html`<option value="${v}" ${v === 150 ? 'selected' : ''}>${l}</option>`)}</select></label></div>
         <label class="check"><input type="checkbox" name="instrumental">Sin voz</label>
         <button class="p" ${M.writer ? '' : 'disabled'}>Escribir la letra</button>
-        <p class="small mute">${M.writer ? 'Escribir no graba nada. Después la lees, la cambias y ves el precio antes de grabar.' : 'Para escribir letras falta ELEVENLABS_API_KEY o ANTHROPIC_API_KEY.'} ${M.current ? `Graba con ${M.current}.` : `Para grabar hace falta una de estas claves: ${M.providers.map((x) => x.env).join(', ')}.`}</p>
-        <details><summary>¿Y Suno?</summary><p class="small">Suno todavía no deja que otras aplicaciones creen canciones con su servicio. Si haces una allí, bájala y <a href="#ficha?id=${a.id}">súbela en su ficha</a>: aquí se le hace todo lo demás.</p></details></form>
+        <p class="small mute">${M.writer ? 'Escribir no graba nada. Después la lees, la cambias y ves el precio antes de grabar.' : 'Para escribir letras falta ELEVENLABS_API_KEY, OPENAI_API_KEY o ANTHROPIC_API_KEY.'} ${S.status.writer ? `Escribe ${S.status.writer}.` : ''} ${M.current ? `Graba con ${M.current}.` : `Para grabar hace falta una de estas claves: ${M.providers.map((x) => x.env).join(', ')}.`}</p>
+        <details><summary>¿Y Suno?</summary><p class="small">Suno todavía no deja que otras aplicaciones creen canciones con su servicio. En cada canción tienes «Hacerla en Suno»: copias la letra y el estilo, la creas allí y subes el audio. El videoclip, los clips y las publicaciones se hacen aquí. Para ganar dinero con ella necesitas un plan de pago de Suno.</p></details></form>
       <h2>Discografía</h2>${d.songs.length ? d.songs.map(trackCard) : html`<p class="mute">Todavía no hay canciones.</p>`}
       <h2>Lanzamientos</h2><p class="small mute">Para agrupar canciones en un sencillo, un EP o un álbum y guardar sus enlaces. La app no las sube a Spotify: eso lo hace tu distribuidora.</p>
       ${d.releases.map((x) => releaseForm(a, d.songs, x))}${releaseForm(a, d.songs)}`;
@@ -217,7 +217,7 @@ const pages = {
         <div class="row"><label class="grow">Escenas en las que canta a cámara<input type="number" name="sing" min="0" max="40" value="${pick.voice ? 6 : 0}"></label><label class="grow">Escenas animadas sin cantar<input type="number" name="animate" min="0" max="40" value="0"></label><label class="grow">Ritmo de cortes<select name="pace"><option value="slow">Pausado</option><option value="medium" selected>Normal</option><option value="fast">Rápido</option></select></label></div>
         <p class="small mute">El resto usa movimiento de cámara sobre imágenes, que no cuesta nada. Preparar el guion no genera ni cobra vídeo: verás los segundos antes de aceptar.</p>
         <label class="check"><input type="checkbox" name="lyrics">Mostrar la letra mientras se canta</label>
-        <label class="check"><input type="checkbox" name="ai" ${S.status.ai ? 'checked' : 'disabled'}>Que la IA dirija la historia a partir de la letra${!S.status.ai && ' (requiere ANTHROPIC_API_KEY)'}</label>
+        <label class="check"><input type="checkbox" name="ai" ${S.status.ai ? 'checked' : 'disabled'}>Que la IA dirija la historia a partir de la letra${!S.status.ai && ' (requiere OPENAI_API_KEY o ANTHROPIC_API_KEY)'}</label>
         <button class="p">Preparar guion</button></form>`}`;
   }],
   publicar: ['Publicar', async () => {
@@ -383,6 +383,8 @@ function trackCard(s) {
     ${s.takes[0]?.status === 'failed' && html`<div class="note err">${s.takes[0].error}</div>`}
     ${s.draft && !busy && html`<details data-keep ${!s.audio_asset_id && !pend.length ? 'open' : ''}><summary>Letra y estilo</summary><form data-submit="draft" data-id="${s.id}"><label>Título<input name="title" value="${s.title}" required maxlength="200"></label><label>Letra, con cada parte entre corchetes<textarea name="text" rows="12">${s.draft}</textarea></label><label>Estilo musical, en inglés<textarea name="style" rows="3">${s.style}</textarea></label><label>Duración en segundos<input type="number" name="seconds" min="30" max="300" value="${s.target_seconds}"></label>
       <div class="row"><button class="p" name="go" value="record" ${S.status.music.current ? '' : 'disabled'}>${s.takes.length ? 'Grabar otra versión' : 'Ver precio y grabar'}</button><button name="go" value="save">Guardar</button><button name="go" value="rewrite" ${S.status.music.writer ? '' : 'disabled'}>Escribir otra letra</button></div></form></details>`}
+    ${s.draft && !busy && html`<details data-keep><summary>Hacerla en Suno</summary><ol><li><button type="button" data-act="copyText" data-id="${s.id}" data-k="draft">Copiar la letra</button></li><li><button type="button" data-act="copyText" data-id="${s.id}" data-k="style">Copiar el estilo</button></li><li><a href="https://suno.com/create" target="_blank" rel="noopener">Abrir Suno</a>, pegar las dos cosas en el modo personalizado y crearla.</li><li>Descargarla y subirla aquí:</li></ol>
+      <form data-submit="songFile" data-id="${s.id}" data-has="${s.audio_asset_id ? 1 : ''}"><input type="file" name="file" accept="audio/*" required aria-label="Audio de Suno"><button class="p">Subir a esta canción</button></form></details>`}
     ${!s.draft && s.writing === 'failed' && html`<button data-act="rewrite" data-id="${s.id}">Intentarlo otra vez</button>`}</div>`;
 }
 const releaseForm = (a, songs, x) => { const mine = x ? songs.filter((s) => s.release_id === x.id).sort((p, r) => p.track_no - r.track_no) : [], usable = songs.filter((s) => s.audio_asset_id && (!s.release_id || s.release_id === x?.id)), K = { single: 'Sencillo', ep: 'EP', album: 'Álbum' };
@@ -520,6 +522,7 @@ const acts = {
   async prodGo(d) { await api(`productions/${d.id}/continue`, { ...(d.skip ? { skip: true } : {}), ...(d.usd ? { addUsd: Number(d.usd) } : {}) }); toast('Seguimos.'); await refreshProd(); return false; },
   async prodStop(d) { await api(`productions/${d.id}/cancel`, {}); await refreshProd(); return false; },
   async prodRender(d) { await api(`renders/${d.id}/${d.v}`, {}); await api(`productions/${S.prod.id}/continue`, {}).catch(() => {}); await refreshProd(); return false; },
+  async copyText(d) { const s = S.disc.songs.find((x) => x.id === d.id); await navigator.clipboard.writeText(s[d.k]); toast(d.k === 'draft' ? 'Letra copiada.' : 'Estilo copiado.'); return false; },
   async songTake(d) { await api(`song-takes/${d.id}/${d.v}`, {}); toast(d.v === 'approve' ? 'Guardada en su discografía.' : 'Descartada.'); },
   async rewrite(d) { await api(`songs/${d.id}/rewrite`, {}); toast('Escribiendo.'); },
   async check(d) { const r = await api(`accounts/${d.id}/check`, {}); toast(`Conexión correcta.${r.followers === null ? '' : ` ${num(r.followers)} seguidores.`}`); },
@@ -577,6 +580,13 @@ const submits = {
     await api(`songs/${d.id}/draft`, { title: f.get('title'), style: f.get('style'), seconds: Number(f.get('seconds')), ...(f.get('text') !== old.draft || Number(f.get('seconds')) !== old.target_seconds ? { text: f.get('text') } : {}) }, 'PATCH'); if (go !== 'record') return void toast('Guardado.');
     const e = await api(`songs/${d.id}/record`, {}); if (!confirm(`Grabar «${f.get('title')}» con ${e.model} cuesta unos ${money(e.usd)}.${e.exact ? ` Durará ${clock(e.seconds * 1000)}.` : ' Este motor decide la duración.'}\n\n¿Grabar?`)) return;
     await api(`songs/${d.id}/record`, { usd: e.usd }); toast('Grabando. Puedes salir de esta página.');
+  },
+  async songFile(f, d) {
+    if (d.has && !confirm('Esta canción ya tiene audio. ¿Usar el nuevo en su lugar? El anterior se conserva en su ficha.')) return;
+    const b = new FormData(); b.set('file', f.get('file')); toast('Subiendo…'); const a = await api(`artists/${S.artist}/assets?kind=photo&ai=1`, b);
+    if (a.kind !== 'audio') { await api(`assets/${a.id}`, undefined, 'DELETE').catch(() => {}); throw new Error('Eso no es un audio.'); }
+    const lyrics = S.disc.songs.find((x) => x.id === d.id).draft.replace(/^\[[^\]]*\]\s*$/gm, '').trim(); // la letra ya se conoce: no hace falta transcribirla
+    await api(`songs/${d.id}`, { audio_asset_id: a.id, lyrics }, 'PATCH'); toast('Guardada en su discografía.');
   },
   async release(f, d) {
     const links = f.get('links').split('\n').map((x) => x.trim()).filter(Boolean).map((x) => { const m = /^(.*?)\s*(https:\/\/\S+)$/.exec(x); if (!m) throw new Error(`Falta la dirección en «${x}»`); return { name: m[1] || new URL(m[2]).hostname, url: m[2] }; });

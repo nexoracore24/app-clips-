@@ -2,7 +2,7 @@
 
 ## Canciones
 
-1. **Escribir la letra.** Se dice de qué va, o se deja vacío y sale de la ficha del artista. Con `ANTHROPIC_API_KEY` la escribe Claude; sin ella, el planificador de ElevenLabs, que no cobra. Tiene en cuenta las canciones anteriores, los aprendizajes y los resultados.
+1. **Escribir la letra.** Se dice de qué va, o se deja vacío y sale de la ficha del artista. La escribe ChatGPT (`OPENAI_API_KEY`) o Claude (`ANTHROPIC_API_KEY`); sin ninguna, el planificador de ElevenLabs, que no cobra. Tiene en cuenta las canciones anteriores, los aprendizajes y los resultados.
 2. **Revisar.** Título, letra por partes, estilo y duración se pueden cambiar.
 3. **Grabar.** Se enseña el precio y solo se graba si se acepta. Cada grabación es una versión: se escucha y se elige.
 4. **Discografía.** Canciones, versiones, sencillos, EP y álbumes, con fecha, UPC y enlaces. Subirlas a Spotify es trabajo de una distribuidora.
@@ -17,7 +17,9 @@
 
 El nombre del artista no se envía al motor. ElevenLabs rechazó «Ayra» porque coincide con el de una cantante real.
 
-**Suno** solo admite socios elegidos en una beta cerrada. Los servicios que ofrecen «API de Suno» no son oficiales y no se usan. Una canción hecha allí se sube a mano desde la ficha del artista.
+**Suno** solo admite socios elegidos en una beta cerrada. Los servicios que ofrecen «API de Suno» no son oficiales y no se usan. En cada canción, «Hacerla en Suno» copia la letra y el estilo, abre Suno y recibe el audio en la misma canción.
+
+Suno ofrece además un [conector para asistentes](https://help.suno.com/en/articles/14551361) como ChatGPT o Claude (`https://api.suno.com/mcp`). La persona puede usarlo en su asistente; la app no lo usa por su cuenta porque no hemos encontrado una autorización para eso.
 
 ### Derechos con ElevenLabs Creator
 

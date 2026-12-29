@@ -46,7 +46,7 @@ export function parseDraft(text: string, seconds: number, old: Section[] = []): 
 
 export async function writeSong(artistId: string, q: { title?: string; brief: string; seconds: number; instrumental: boolean; productionId?: string }) {
   const a = await one('SELECT status FROM artists WHERE id=$1', [artistId]); if (a?.status !== 'active') throw new UserError('Elige un artista activo.', 409);
-  if (!writerConfigured()) throw new UserError('Para escribir letras define ANTHROPIC_API_KEY o ELEVENLABS_API_KEY. También puedes escribirla tú.', 503);
+  if (!writerConfigured()) throw new UserError('Para escribir letras define OPENAI_API_KEY, ANTHROPIC_API_KEY o ELEVENLABS_API_KEY. También puedes escribirla tú.', 503);
   return tx(async (c) => {
     const s = await one(`INSERT INTO songs(artist_id,title,brief,notes,target_seconds,instrumental,origin,writing,production_id) VALUES($1,$2,$3,$3,$4,$5,'ai','working',$6) RETURNING *`, [artistId, q.title || 'Escribiendo…', q.brief, q.seconds, q.instrumental, q.productionId ?? null], c);
     await enqueue('write_song', { songId: s.id, title: q.title ?? '' }, { dedupeKey: `write:${s.id}`, maxAttempts: 4 }, c);
@@ -55,7 +55,7 @@ export async function writeSong(artistId: string, q: { title?: string; brief: st
 }
 export async function rewriteSong(songId: string, brief?: string) {
   const s = await songById(songId); await guardDraft(s);
-  if (!writerConfigured()) throw new UserError('Para escribir letras define ANTHROPIC_API_KEY o ELEVENLABS_API_KEY.', 503);
+  if (!writerConfigured()) throw new UserError('Para escribir letras define OPENAI_API_KEY, ANTHROPIC_API_KEY o ELEVENLABS_API_KEY.', 503);
   await db().query(`UPDATE songs SET writing='working', writing_error=NULL, brief=coalesce($2,brief) WHERE id=$1`, [songId, brief ?? null]);
   await enqueue('write_song', { songId, title: '' }, { dedupeKey: `write:${songId}`, maxAttempts: 4 });
 }

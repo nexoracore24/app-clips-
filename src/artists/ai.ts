@@ -12,14 +12,21 @@ import { bestHours, compare, MIN_POSTS_FOR_INSIGHTS, postResults } from '../soci
 import { createPost } from '../social/posts.ts';
 import { connector } from '../social/registry.ts';
 import { Identity } from './identity.ts';
+import { askOpenai, openaiModel } from './openai.ts';
 import { zonedTime } from './time.ts';
 
 /** Sustituible en las pruebas. En producción siempre es la llamada real. */
 export const llm = { ask };
-export const aiConfigured = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE);
+const claudeReady = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE), openaiReady = () => !!process.env.OPENAI_API_KEY;
+/** AI_PROVIDER elige si hay dos claves; vacío, la primera que haya. Si la elegida no tiene clave se usa la otra. */
+export const aiProvider = (): 'openai' | 'anthropic' | null => openaiReady() && (process.env.AI_PROVIDER === 'openai' || !claudeReady()) ? 'openai' : claudeReady() ? 'anthropic' : null;
+export const aiConfigured = () => aiProvider() !== null;
+export const aiLabel = () => { const p = aiProvider(); return p === 'openai' ? `ChatGPT (${openaiModel()})` : p && 'Claude'; };
+export const NO_AI = 'Falta conectar la IA que escribe: define OPENAI_API_KEY (ChatGPT) o ANTHROPIC_API_KEY (Claude).';
 
 async function ask<T extends z.ZodType>(schema: T, system: string, content: Anthropic.Beta.BetaContentBlockParam[], effort: 'low' | 'medium' | 'high' = 'medium'): Promise<z.infer<T>> {
-  if (!aiConfigured()) throw new UserError('Falta conectar la IA: define ANTHROPIC_API_KEY.', 503);
+  if (!aiConfigured()) throw new UserError(NO_AI, 503);
+  if (aiProvider() === 'openai') return askOpenai(schema, system, content, effort);
   try {
     const r = await new Anthropic().beta.messages.parse({
       model: config.aiModel, max_tokens: 16000, system, messages: [{ role: 'user', content }],

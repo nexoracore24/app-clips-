@@ -33,6 +33,7 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 | Imágenes preparadas para videoclips | ✅ | `video-kit` |
 | Generar logotipos | ⬜ | Se pueden subir |
 | Escribir letras originales | ✅ | Probado con el servicio real de ElevenLabs, sin coste |
+| Escribir con ChatGPT o con Claude | 🟡 | ChatGPT conectado por su servicio oficial y probado con respuestas simuladas; falta una clave real |
 | Grabar canciones con voz | 🟡 | ElevenLabs Music, Google Lyria y MiniMax. El motor de ElevenLabs está probado con una canción real de 1 minuto: voz, banda y mezcla. Se grabó por su conector y se guardó, reprodujo y descargó en la app; falta grabar una con el botón de la app. Suno no abre su servicio a otras aplicaciones: sus canciones se suben a mano |
 | Discografía: versiones, sencillos, EP y álbumes | ✅ | La subida a Spotify la hace una distribuidora |
 | Animar mi foto en un paso | 🟡 | Foto y canción, y sale el vídeo. Falta probarlo con una clave de fal.ai |

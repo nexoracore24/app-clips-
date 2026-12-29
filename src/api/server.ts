@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { z } from 'zod';
-import { aiConfigured, applyRecommendation, inventArtist, recommend, writeCopy } from '../artists/ai.ts';
+import { aiConfigured, aiLabel, NO_AI, applyRecommendation, inventArtist, recommend, writeCopy } from '../artists/ai.ts';
 import { IdentityInput } from '../artists/identity.ts';
 import { config } from '../core/config.ts';
 import { safeEqual, sign } from '../core/crypto.ts';
@@ -102,7 +102,7 @@ export async function buildServer(): Promise<FastifyInstance> {
 
   // ---- Resumen
   app.get('/api/status', async () => ({
-    ai: aiConfigured(), images: visualStatus(), video: videoStatus(), music: musicStatus(), pilot: pilotStatus(), publicUrl: config.publicUrl, https: config.publicUrl.startsWith('https://'),
+    ai: aiConfigured(), writer: aiLabel(), images: visualStatus(), video: videoStatus(), music: musicStatus(), pilot: pilotStatus(), publicUrl: config.publicUrl, https: config.publicUrl.startsWith('https://'),
     platforms: Object.values(connectors).map((k) => ({ platform: k.platform, label: k.label, configured: k.configured(), env: k.env, redirectUri: redirectUri(k.platform),
       formats: k.formats, captionMax: k.captionMax, titleMax: k.titleMax, hashtagMax: k.hashtagMax, limitations: k.limitations })),
     unread: (await one('SELECT count(*)::int AS n FROM notifications WHERE read_at IS NULL')).n,
@@ -231,7 +231,7 @@ export async function buildServer(): Promise<FastifyInstance> {
     const artistId = Params.parse(req.params).id;
     const b = z.object({ assetIds: z.array(id).min(1).max(30), targets: z.array(TargetRef.extend({ accountId: id })).min(1).max(10), from: day, everyDays: z.number().int().min(1).max(30).default(1),
       hour: z.number().int().min(0).max(23), brief: z.string().max(4000).default(''), songId: id.nullish(), campaignId: id.nullish() }).parse(req.body);
-    if (!aiConfigured()) throw new UserError('Falta conectar la IA: define ANTHROPIC_API_KEY.', 503);
+    if (!aiConfigured()) throw new UserError(NO_AI, 503);
     const a = await one(`SELECT status FROM artists WHERE id=$1`, [artistId]);
     if (a?.status !== 'active') throw new UserError('Primero aprueba este artista.', 409);
     await enqueue('plan', { artistId, ...b }, { maxAttempts: 3 });

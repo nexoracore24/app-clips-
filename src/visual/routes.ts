@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { aiConfigured } from '../artists/ai.ts';
+import { aiConfigured, NO_AI } from '../artists/ai.ts';
 import { config } from '../core/config.ts';
 import { one, rows } from '../core/db.ts';
 import { UserError } from '../core/errors.ts';
@@ -31,7 +31,7 @@ export function visualRoutes(app: FastifyInstance) {
     return { identity: all.find((v) => v.is_active) ?? null, versions: all, suggested: traitsFromArtist(artist.identity), imageModel: artist.image_model, generations, library };
   });
   app.post('/api/artists/:id/visual/describe', async (req) => {
-    if (!aiConfigured()) throw new UserError('Falta conectar la IA: define ANTHROPIC_API_KEY.', 503);
+    if (!aiConfigured()) throw new UserError(NO_AI, 503);
     return describeTraits(Id.parse(req.params).id, z.object({ assetIds: z.array(id).min(1).max(8) }).parse(req.body).assetIds);
   });
   app.post('/api/artists/:id/visual/identity', async (req) => {

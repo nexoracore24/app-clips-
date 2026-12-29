@@ -96,3 +96,19 @@ test('Recomendaciones: sin datos suficientes lo dice', async () => {
   for (const by of ['artist', 'song', 'platform', 'format', 'hour', 'constructor']) assert.equal((await req(`api/analytics?by=${by}`)).status, 200);
   assert.ok(calls);
 });
+
+test('ChatGPT: petición oficial con esquema estricto e imagen; sin saldo, rechazo o corte se explican', async () => {
+  const { z } = await import('zod'), { aiProvider, llm: real } = await import('../src/artists/ai.ts');
+  assert.equal(aiProvider(), null);
+  process.env.ANTHROPIC_API_KEY = 'a'; process.env.OPENAI_API_KEY = 'o'; assert.equal(aiProvider(), 'anthropic'); process.env.AI_PROVIDER = 'openai'; assert.equal(aiProvider(), 'openai');
+  const Song = z.object({ title: z.string(), lines: z.array(z.string()) }), answer = (content: any[], status = 'completed') => json({ status, output: [{ type: 'reasoning' }, { type: 'message', content }] });
+  const ask = () => real.ask(Song, 'Escribe', [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'QUJD' } }, { type: 'text', text: 'hola' }], 'high');
+  try {
+    network(() => answer([{ type: 'output_text', text: '{"title":"Luna","lines":["a"]}' }])); assert.deepEqual(await ask(), { title: 'Luna', lines: ['a'] });
+    const c = calls[0]!, f = c.body.text.format; assert.equal(c.url.href, 'https://api.openai.com/v1/responses'); assert.equal(c.headers.get('authorization'), 'Bearer o');
+    assert.equal(f.strict, true); assert.deepEqual(f.schema.required, ['title', 'lines']); assert.equal(f.schema.additionalProperties, false); assert.equal(c.body.input[0].content[0].image_url, 'data:image/jpeg;base64,QUJD'); assert.equal(c.body.store, false);
+    network(() => json({ error: { code: 'insufficient_quota', message: 'x' } }, 429)); await assert.rejects(ask(), /saldo/);
+    network(() => answer([{ type: 'refusal', refusal: 'no' }])); await assert.rejects(ask(), /rechazado/);
+    network(() => answer([{ type: 'output_text', text: '{"title":"Lu' }], 'incomplete')); await assert.rejects(ask(), /no completó/);
+  } finally { delete process.env.ANTHROPIC_API_KEY; delete process.env.OPENAI_API_KEY; delete process.env.AI_PROVIDER; }
+});
