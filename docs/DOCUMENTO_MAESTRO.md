@@ -24,6 +24,7 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 |---|---|---|
 | Artistas | Crear uno propio o que la IA lo invente; ficha, fotos, versiones | Artista inventado por ChatGPT real |
 | Música | Letra, estilo, crítica y reescritura; subir canciones propias o de Suno; discografía | ChatGPT real: letra completa en 20 s, 1 céntimo |
+| Música | Grabar con voz e instrumentos desde el botón de la app | ElevenLabs real: 1:30, 1.033 créditos |
 | Música | Separar la voz y colocar la letra palabra por palabra | ElevenLabs real, canción de 4:54 |
 | Agentes | Director, compositor, crítico y community manager | ChatGPT real. El analista espera a tener datos reales |
 | Videoclips | Guion al ritmo, montaje 16:9 y 9:16, letra en pantalla, borradores | Canción real; montaje de 4:54 |
@@ -40,7 +41,6 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 
 | Módulo | Qué | Qué falta |
 |---|---|---|
-| Producción musical | Grabar con el botón de la app | Aceptar el gasto de una canción. El motor ya grabó una real de 1 minuto por su conector |
 | Imágenes | Rostros, portadas, escenas y logotipos | Aceptar el gasto de una imagen |
 | Animar fotos y videoclips con canto | Movimiento del cuerpo y labios, medida y corrección | Clave de fal.ai con saldo |
 | Publicar en Instagram, Facebook, TikTok y YouTube | Conexión, calendario, reintentos sin duplicar | Servidor con HTTPS y una app registrada en cada red |
@@ -79,5 +79,5 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 
 1. Servidor ([sin terminal](DESPLIEGUE.md#instalar-sin-terminal)).
 2. Claves en **Conexiones**: ElevenLabs, ChatGPT y fal.ai.
-3. Una canción corta grabada desde la app y una foto animada de 8 segundos.
+3. Una foto animada de 8 segundos.
 4. YouTube, la red más sencilla de dar de alta, y primera publicación. Después Instagram y Facebook, y TikTok en borradores.
