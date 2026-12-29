@@ -13,7 +13,7 @@ export interface Moment { from: number; to: number }
 export interface Plan extends Moment { shots: Shot[] }
 export interface Material { analysis: Analysis; lines: Line[]; ranges: [number, number][]; title: string; stills: Still[]; anchors: Anchor[]; loose: Loose[]; pace: Pace }
 
-export const LENGTHS = { short: [8, 12], medium: [13, 20], long: [21, 30], mix: [8, 30] } as const;
+export const LENGTHS = { short: [8, 12], medium: [13, 20], long: [21, 30], minute: [45, 60], mix: [8, 30] } as const;
 export type Length = keyof typeof LENGTHS;
 /** Por encima de esto dos vídeos se consideran el mismo. */
 export const TOO_ALIKE = 0.55;

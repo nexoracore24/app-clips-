@@ -297,6 +297,10 @@ test('Vídeos para redes: una sola foto en cada vídeo, repartidas por igual y s
   assert.ok(Math.max(...n.values()) - Math.min(...n.values()) <= 1); assert.equal(n.size, Math.min(8, material.stills.length));
 });
 
+test('Vídeos para redes: también de 45 a 60 segundos', () => {
+  const plans = planShorts(material, { count: 2, length: 'minute', seed: 4, solo: true }); assert.ok(plans.length); for (const p of plans) assert.ok(p.to - p.from >= 44.9 && p.to - p.from <= 60.1);
+});
+
 test('La frase del principio no cae sobre la cara', async () => {
   const { clearOfHook, faceTop } = await import('../src/video/compose.ts'), a = { width: 864, height: 1152, face: { x: 0.42, y: 0.19, w: 0.15, h: 0.15 }, zoom: 1 }, r = 9 / 16;
   assert.ok(faceTop(a, r, 'tilt_up') < 0.1, 'subir la cámara lleva la cara al borde'); assert.ok(faceTop(a, r, clearOfHook(a, r, 'tilt_up')) >= 0.215); assert.equal(clearOfHook(a, r, 'pan_left'), 'pan_left');
