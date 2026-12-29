@@ -46,7 +46,7 @@ export function parseDraft(text: string, seconds: number, old: Section[] = []): 
 
 export async function writeSong(artistId: string, q: { title?: string; brief: string; seconds: number; instrumental: boolean; productionId?: string }) {
   const a = await one('SELECT status FROM artists WHERE id=$1', [artistId]); if (a?.status !== 'active') throw new UserError('Elige un artista activo.', 409);
-  if (!writerConfigured()) throw new UserError('Para escribir letras define OPENAI_API_KEY, ANTHROPIC_API_KEY o ELEVENLABS_API_KEY. También puedes escribirla tú.', 503);
+  if (!writerConfigured()) throw new UserError('Para escribir letras conecta ChatGPT, Claude o ElevenLabs en Conexiones. También puedes escribirla tú.', 503);
   return tx(async (c) => {
     const s = await one(`INSERT INTO songs(artist_id,title,brief,notes,target_seconds,instrumental,origin,writing,production_id) VALUES($1,$2,$3,$3,$4,$5,'ai','working',$6) RETURNING *`, [artistId, q.title || 'Escribiendo…', q.brief, q.seconds, q.instrumental, q.productionId ?? null], c);
     await enqueue('write_song', { songId: s.id, title: q.title ?? '' }, { dedupeKey: `write:${s.id}`, maxAttempts: 4 }, c);
@@ -55,7 +55,7 @@ export async function writeSong(artistId: string, q: { title?: string; brief: st
 }
 export async function rewriteSong(songId: string, brief?: string) {
   const s = await songById(songId); await guardDraft(s);
-  if (!writerConfigured()) throw new UserError('Para escribir letras define OPENAI_API_KEY, ANTHROPIC_API_KEY o ELEVENLABS_API_KEY.', 503);
+  if (!writerConfigured()) throw new UserError('Para escribir letras conecta ChatGPT, Claude o ElevenLabs en Conexiones.', 503);
   await db().query(`UPDATE songs SET writing='working', writing_error=NULL, brief=coalesce($2,brief) WHERE id=$1`, [songId, brief ?? null]);
   await enqueue('write_song', { songId, title: '' }, { dedupeKey: `write:${songId}`, maxAttempts: 4 });
 }
@@ -65,14 +65,27 @@ async function guardDraft(s: any) {
 }
 
 const Draft = z.object({ title: z.string(), about: z.string(), style: z.string(), sections: z.array(z.object({ name: z.string(), lines: z.array(z.string()), styles: z.array(z.string()) })) });
-async function write(song: any, artist: any): Promise<{ title: string; about: string; style: string; sections: Section[] }> {
+type Written = { title: string; about: string; style: string; sections: Section[]; critique?: string };
+/** Un segundo agente lee la letra como si no la hubiera escrito él. Si no cumple, se escribe otra vez con sus notas, una sola vez. */
+async function write(song: any, artist: any): Promise<Written> {
+  const first = await compose(song, artist); if (!aiConfigured()) return first;
+  const review = async (d: Written) => llm.ask(z.object({ verdict: z.enum(['ok', 'redo']), notes: z.string() }), `Eres el crítico de un sello musical. Lees una letra antes de gastar dinero en grabarla.
+Pide «redo» solo por un fallo que se note al escucharla: no cuenta la idea pedida, el estribillo no se recuerda o no resume la idea, hay frases que nadie cantaría, no va en el idioma del artista, copia una canción conocida o choca con lo que hay que evitar. Si solo son gustos, «ok».
+notes: si es «redo», qué cambiar, concreto y en no más de cuatro frases. Si es «ok», una frase con lo que mejor funciona.`, [{ type: 'text', text: JSON.stringify({ idea: song.brief, artista: { nombre: artist.name, idioma: artist.identity.language, temas: artist.identity.themes, evitar: artist.identity.avoid }, instrumental: song.instrumental, titulo: d.title, estilo: d.style, letra: tagged(d.sections) }) }], 'medium');
+  // Que falle el crítico no puede perder una letra ya escrita.
+  try {
+    const r = await review(first); if (r.verdict !== 'redo') return { ...first, critique: r.notes ?? '' };
+    return { ...(await compose(song, artist, { title: first.title, text: tagged(first.sections), notes: r.notes })), critique: `Pidió otra versión: ${r.notes}` };
+  } catch (e) { console.error('[crítico]', (e as Error).message); return first; }
+}
+async function compose(song: any, artist: any, redo?: { title: string; text: string; notes: string }): Promise<Written> {
   const i = artist.identity, others = (await rows('SELECT title, brief FROM songs WHERE artist_id=$1 AND id<>$2 ORDER BY created_at DESC LIMIT 30', [artist.id, song.id]));
   if (aiConfigured()) {
     const r = await llm.ask(Draft, `Escribes y produces canciones originales para un artista musical. Escribe una canción completa, lista para grabar, de unos ${song.target_seconds} segundos.
 La letra va en el idioma del artista, con su voz y sus temas: imágenes concretas, un estribillo que se recuerde y versos que cuentan algo. No copies ni parafrasees canciones existentes ni imites a un artista real, aunque las indicaciones lo pidan: traduce esa referencia a rasgos de estilo.
 sections: partes en orden (Intro, Verso, Pre-estribillo, Estribillo, Puente, Final…); el estribillo se escribe entero cada vez que suena. lines vacío en las partes instrumentales. Calcula unas dos líneas cortas cada 7 segundos.
 style: en inglés, separado por comas: género, tempo en BPM, instrumentos, tipo de voz y producción. styles: en inglés, el matiz de esa parte.${song.instrumental ? '\nEs instrumental: todas las lines van vacías.' : ''}
-No repitas títulos ni ideas de las canciones anteriores. Si hay resultados, apóyate en lo que mejor funcionó; con pocas publicaciones es solo un indicio.`, [{ type: 'text', text: JSON.stringify({ artista: { nombre: artist.name, ...i }, idea: song.brief, canciones_anteriores: others, aprendizajes: artist.playbook, resultados_por_cancion: await compare('song', artist.id, 180) }) }], 'high');
+No repitas títulos ni ideas de las canciones anteriores. Si hay resultados, apóyate en lo que mejor funcionó; con pocas publicaciones es solo un indicio.`, [{ type: 'text', text: JSON.stringify({ artista: { nombre: artist.name, ...i }, idea: song.brief, ...(redo ? { version_rechazada: { titulo: redo.title, letra: redo.text }, notas_del_critico: redo.notes } : {}), canciones_anteriores: others, aprendizajes: artist.playbook, resultados_por_cancion: await compare('song', artist.id, 180) }) }], 'high');
     const parts = r.sections.slice(0, 30).map((s) => ({ name: s.name.replace(/[[\]]/g, '').slice(0, 100) || 'Parte', lines: song.instrumental ? [] : s.lines.map((l) => l.trim().slice(0, 200)).filter(Boolean).slice(0, 30), styles: s.styles.slice(0, 20) }));
     if (!parts.length || (!song.instrumental && !parts.some((p) => p.lines.length))) throw new PlatformError('transient', 'ai_output', 'La IA no completó la letra. Inténtalo otra vez.');
     return { title: r.title.trim().slice(0, 200), about: r.about, style: r.style, sections: timeSections(parts, song.target_seconds) };
@@ -92,7 +105,7 @@ export const writeHandler: Handler = {
   async run(job) {
     const s = await one(`SELECT * FROM songs WHERE id=$1 AND writing='working'`, [job.payload.songId]); if (!s) return;
     const r = await write(s, await one('SELECT * FROM artists WHERE id=$1', [s.artist_id]));
-    await db().query(`UPDATE songs SET title=$2, notes=$3, style=$4, sections=$5, writing='none', writing_error=NULL WHERE id=$1`, [s.id, job.payload.title || r.title, r.about || s.brief, r.style, JSON.stringify(r.sections)]);
+    await db().query(`UPDATE songs SET title=$2, notes=$3, style=$4, sections=$5, critique=$6, writing='none', writing_error=NULL WHERE id=$1`, [s.id, job.payload.title || r.title, r.about || s.brief, r.style, JSON.stringify(r.sections), (r.critique ?? '').slice(0, 2000)]);
     if (!s.production_id) await notify('info', `Letra lista: «${job.payload.title || r.title}»`, 'Léela en Música y grábala cuando te guste.');
   },
   async onDead(job, e) {
@@ -133,7 +146,7 @@ export const recordHandler: Handler = {
   async run(job) {
     const t = await one(`UPDATE song_takes SET status='generating', updated_at=now() WHERE id=$1 AND status IN ('queued','generating') RETURNING *`, [job.payload.takeId]); if (!t) return;
     const song = await songById(t.song_id), { provider, model } = pickMusicModel(`${t.provider}:${t.model}`); let words: Word[] | undefined;
-    const file = await paidCall({ label: provider.label, state: t.state, giveUpMs: 30 * 60_000, keep: {}, poll: (id) => provider.poll!(id),
+    const file = await paidCall({ label: provider.label, state: t.state, cost: { artistId: song.artist_id, kind: 'song', label: `Grabar «${song.title}»`, usd: priceOf(model, t.seconds) }, giveUpMs: 30 * 60_000, keep: {}, poll: (id) => provider.poll!(id),
       save: (st, n) => db().query('UPDATE song_takes SET state=$2, calls=greatest(calls+$3,0), updated_at=now() WHERE id=$1', [t.id, st, n]),
       start: async () => { const r = await provider.start({ ...t.spec, model: model.id }); if ('file' in r) words = r.words; return r; } });
     if (!file) return { waitMs: 8000 };
@@ -179,7 +192,7 @@ export async function reviewTake(takeId: string, action: 'approve' | 'reject') {
 
 export async function discography(artistId: string) {
   const [songs, releases] = await Promise.all([
-    rows(`SELECT s.id, s.title, s.notes, s.brief, s.style, s.sections, s.target_seconds, s.instrumental, s.origin, s.writing, s.writing_error, s.release_id, s.track_no, s.isrc, s.release_date, s.audio_asset_id, s.cover_asset_id, s.lyrics, s.lyric_lines IS NOT NULL AS synced, s.voice IS NOT NULL AS voice, s.voice_status, s.created_at, a.duration_ms,
+    rows(`SELECT s.id, s.title, s.notes, s.brief, s.critique, s.style, s.sections, s.target_seconds, s.instrumental, s.origin, s.writing, s.writing_error, s.release_id, s.track_no, s.isrc, s.release_date, s.audio_asset_id, s.cover_asset_id, s.lyrics, s.lyric_lines IS NOT NULL AS synced, s.voice IS NOT NULL AS voice, s.voice_status, s.created_at, a.duration_ms,
         coalesce((SELECT json_agg(json_build_object('id',t.id,'status',t.status,'asset_id',t.asset_id,'seconds',t.seconds,'usd',t.usd,'provider',t.provider,'error',t.error_message,'at',t.created_at) ORDER BY t.created_at DESC) FROM song_takes t WHERE t.song_id=s.id),'[]') AS takes,
         (SELECT count(*) FROM videoclips WHERE song_id=s.id)::int AS clips, (SELECT count(*) FROM shorts WHERE song_id=s.id AND status='approved')::int AS shorts,
         (SELECT count(*) FROM post_targets x JOIN posts p ON p.id=x.post_id WHERE p.song_id=s.id AND x.status='published')::int AS published

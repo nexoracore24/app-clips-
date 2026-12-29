@@ -1,5 +1,5 @@
 import { db, one, rows } from '../core/db.ts';
-import { PlatformError } from '../core/errors.ts';
+import { PlatformError, UserError } from '../core/errors.ts';
 import { enqueue, type Handler } from '../core/queue.ts';
 import { accessToken, markNeedsReauth } from './accounts.ts';
 import { connector } from './registry.ts';
@@ -60,10 +60,10 @@ export const overview = () => rows(`SELECT a.id, a.name, a.origin, a.approval_mo
 
 const LATEST = `
   SELECT t.id, t.format, t.title, t.caption, t.published_at, t.external_url, s.platform, s.username, p.artist_id, a.name AS artist, a.timezone,
-    p.song_id, so.title AS song, m.captured_at, m.views, m.reach, m.likes, m.comments, m.shares, m.saves, m.avg_watch_ms, m.retention_pct,
+    p.song_id, so.title AS song, p.campaign_id, c.name AS campaign, m.captured_at, m.views, m.reach, m.likes, m.comments, m.shares, m.saves, m.avg_watch_ms, m.retention_pct,
     CASE WHEN m.views>0 THEN round(100.0*(coalesce(m.likes,0)+coalesce(m.comments,0)+coalesce(m.shares,0)+coalesce(m.saves,0))/m.views,2)::float END AS engagement
   FROM post_targets t JOIN posts p ON p.id=t.post_id JOIN social_accounts s ON s.id=t.account_id JOIN artists a ON a.id=p.artist_id
-  LEFT JOIN songs so ON so.id=p.song_id
+  LEFT JOIN songs so ON so.id=p.song_id LEFT JOIN campaigns c ON c.id=p.campaign_id
   LEFT JOIN LATERAL (SELECT * FROM metric_snapshots WHERE target_id=t.id ORDER BY captured_at DESC LIMIT 1) m ON true
   WHERE t.status='published' AND ($1::uuid IS NULL OR p.artist_id=$1) AND t.published_at>now()-make_interval(days=>$2)`;
 
@@ -71,7 +71,7 @@ export const postResults = (artistId: string | null, days: number) =>
   rows(`SELECT * FROM (${LATEST}) x ORDER BY views DESC NULLS LAST, published_at DESC LIMIT 200`, [artistId, days]);
 
 const GROUPS: Record<string, string> = {
-  artist: 'artist', song: `coalesce(song,'(sin canción)')`, platform: 'platform', format: `platform||' · '||format`,
+  artist: 'artist', song: `coalesce(song,'(sin canción)')`, campaign: `coalesce(campaign,'(sin campaña)')`, platform: 'platform', format: `platform||' · '||format`,
   hour: `to_char(published_at AT TIME ZONE timezone,'HH24')||':00'`,
 };
 export async function compare(by: string, artistId: string | null, days: number) {
@@ -79,6 +79,15 @@ export async function compare(by: string, artistId: string | null, days: number)
   return rows(`SELECT ${g} AS name, count(*)::int AS posts, count(views)::int AS with_views, sum(views)::bigint AS views, round(avg(views))::bigint AS avg_views,
       round(avg(engagement)::numeric,2)::float AS engagement, round(avg(retention_pct)::numeric,1)::float AS retention, sum(likes)::bigint AS likes, sum(comments)::bigint AS comments, sum(shares)::bigint AS shares
     FROM (${LATEST}) x GROUP BY 1 ORDER BY avg_views DESC NULLS LAST`, [artistId, days]);
+}
+
+/** Todo lo que ha dado una campaña: lo publicado, lo pendiente y los resultados. */
+export async function campaignReport(id: string) {
+  const campaign = await one('SELECT c.*, a.name AS artist FROM campaigns c JOIN artists a ON a.id=c.artist_id WHERE c.id=$1', [id]); if (!campaign) throw new UserError('Campaña no encontrada', 404);
+  const posts = await rows(`SELECT * FROM (${LATEST}) x WHERE campaign_id=$3 ORDER BY views DESC NULLS LAST, published_at DESC`, [campaign.artist_id, 3650, id]), seen = posts.filter((p) => p.views !== null);
+  const add = (list: any[], k: string) => { const v = list.map((p) => p[k]).filter((x) => x !== null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
+  const sum = (list: any[]) => ({ posts: list.length, views: add(list, 'views'), likes: add(list, 'likes'), comments: add(list, 'comments'), shares: add(list, 'shares'), saves: add(list, 'saves') });
+  return { campaign, total: { ...sum(posts), with_views: seen.length }, platforms: Object.entries(Object.groupBy(posts, (p) => p.platform)).map(([platform, l]) => ({ platform, ...sum(l!) })), status: await rows(`SELECT t.status, count(*)::int AS n FROM post_targets t JOIN posts p ON p.id=t.post_id WHERE p.campaign_id=$1 GROUP BY 1`, [id]), posts };
 }
 
 export const followerHistory = (artistId: string | null, days: number) => rows(

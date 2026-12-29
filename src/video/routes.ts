@@ -55,7 +55,7 @@ export function videoRoutes(app: FastifyInstance) {
 
   app.patch('/api/scenes/:id', async (req) => {
     await editScene(Id.parse(req.params).id, z.object({ mode: z.enum(['camera', 'animate', 'lipsync', 'footage']).optional(), shot: z.enum(VIDEO_SHOTS).optional(), description: z.string().max(2000).optional(), motion: z.enum(Object.keys(MOTIONS) as [Motion, ...Motion[]]).optional(),
-      transition: z.enum(['cut', 'fade', 'flash']).optional(), image_asset_id: id.nullable().optional(), footage_asset_id: id.nullable().optional(), footage_offset_ms: ms.optional(), end_ms: ms.optional() }).parse(req.body));
+      transition: z.enum(['cut', 'fade', 'flash']).optional(), image_asset_id: id.nullable().optional(), footage_asset_id: id.nullable().optional(), footage_offset_ms: ms.optional(), end_ms: ms.optional(), overlay: z.string().trim().max(120).optional(), look: z.enum(Object.keys(LOOKS) as [keyof typeof LOOKS]).nullable().optional() }).parse(req.body));
     return { ok: true };
   });
   app.post('/api/scenes/:id/:action', async (req) => { const p = z.object({ id, action: z.enum(['split', 'merge']) }).parse(req.params); await (p.action === 'split' ? splitScene : mergeScene)(p.id); return { ok: true }; });

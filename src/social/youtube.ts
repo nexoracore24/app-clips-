@@ -6,7 +6,7 @@ import { mediaPath } from '../core/media.ts';
 import { fullCaption, num, type Connector, type PublishContext, type Tokens } from './types.ts';
 
 const API = 'https://www.googleapis.com/youtube/v3';
-const SCOPES = ['https://www.googleapis.com/auth/youtube.upload', 'https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/yt-analytics.readonly'];
+const SCOPES = ['https://www.googleapis.com/auth/youtube.upload', 'https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/yt-analytics.readonly', 'https://www.googleapis.com/auth/youtube.force-ssl'];
 const CHUNK = 32 * 1024 * 1024; // múltiplo de 256 KB, como exige el protocolo
 const creds = () => platformCredentials('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET');
 const need = () => creds() ?? (() => { throw new PlatformError('permanent', 'not_configured', 'Falta configurar la app de Google'); })();
@@ -91,6 +91,18 @@ export const youtube: Connector = {
     { limit: 'La API no publica en la pestaña Comunidad.', alternative: 'Hazlo desde YouTube Studio.' },
   ],
   authUrl: (state, redirect) => `https://accounts.google.com/o/oauth2/v2/auth?${form({ client_id: need().id, redirect_uri: redirect, response_type: 'code', scope: SCOPES.join(' '), access_type: 'offline', prompt: 'consent', state })}`,
+  comments: {
+    scope: 'https://www.googleapis.com/auth/youtube.force-ssl',
+    async list(token, me, id) {
+      const r = await get(`${API}/commentThreads?part=snippet,replies&videoId=${id}&maxResults=50&order=time&textFormat=plainText`, token).catch((e) => { if (e.code === 'commentsDisabled') return {}; throw e; });
+      return (r.items ?? []).map((t: any) => ({ c: t.snippet.topLevelComment, replies: t.replies?.comments ?? [] })).filter(({ c }: any) => c.snippet.authorChannelId?.value !== me.id).map(({ c, replies }: any) => ({ id: c.id, author: c.snippet.authorDisplayName ?? '', text: c.snippet.textDisplay, likes: num(c.snippet.likeCount), at: c.snippet.publishedAt,
+        answered: replies.some((x: any) => x.snippet.authorChannelId?.value === me.id) }));
+    },
+    async reply(token, id, text) {
+      const r = await call(`${API}/comments?part=snippet`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ snippet: { parentId: id, textOriginal: text } }) });
+      if (!r.ok) throw ytError(r);
+    },
+  },
   async exchange(code, redirect) {
     const tokens = await tokenCall({ grant_type: 'authorization_code', code, redirect_uri: redirect });
     const ch = await get(`${API}/channels?part=snippet&mine=true`, tokens.accessToken);

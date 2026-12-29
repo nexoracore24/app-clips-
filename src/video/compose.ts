@@ -26,7 +26,7 @@ export const frame = (ms: number) => Math.round(ms * FPS / 1000);
 export interface Segment {
   kind: 'image' | 'video' | 'blank'; file?: string; width?: number; height?: number; face?: Box | null; motion: Motion;
   /** Segundo del vídeo de origen en el que empieza. Negativo: se congela el primer fotograma. */
-  from: number; frames: number; /** Encuadre más cerrado sobre la misma imagen. */ zoom?: number; fadeIn?: 'black' | 'white'; fadeOut?: boolean;
+  from: number; frames: number; /** Encuadre más cerrado sobre la misma imagen. */ zoom?: number; /** Color propio de la escena, en vez del general. */ look?: Look; fadeIn?: 'black' | 'white'; fadeOut?: boolean;
 }
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)), even = (n: number) => 2 * Math.round(n / 2), n4 = (n: number) => n.toFixed(5);
 
@@ -64,7 +64,7 @@ const cacheDir = () => path.join(config.mediaDir, '.montaje');
 const X264 = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-video_track_timescale', '30000'];
 /** Cada escena se guarda ya montada: al repetir el montaje solo se rehace lo que ha cambiado. */
 async function segment(s: Segment, W: number, H: number, look: Look, draft: boolean): Promise<string> {
-  const vf = filters(s, W, H, look), input = s.kind === 'image' ? ['-loop', '1', '-framerate', String(FPS), '-i', mediaPath(s.file!)] : s.kind === 'video' ? ['-ss', Math.max(0, s.from).toFixed(3), '-i', mediaPath(s.file!)] : ['-f', 'lavfi', '-i', `color=0x1d1a16:s=${W}x${H}:r=${FPS}`];
+  const vf = filters(s, W, H, s.look ?? look), input = s.kind === 'image' ? ['-loop', '1', '-framerate', String(FPS), '-i', mediaPath(s.file!)] : s.kind === 'video' ? ['-ss', Math.max(0, s.from).toFixed(3), '-i', mediaPath(s.file!)] : ['-f', 'lavfi', '-i', `color=0x1d1a16:s=${W}x${H}:r=${FPS}`];
   const args = [...input, '-an', '-vf', vf, '-frames:v', String(s.frames), ...X264, ...(draft ? ['-preset', 'ultrafast', '-crf', '26'] : ['-preset', config.videoFast ? 'ultrafast' : 'veryfast', '-crf', '16'])];
   const name = `${createHash('sha1').update(JSON.stringify(args)).digest('hex')}.mp4`, file = path.join(cacheDir(), name);
   if (await fsp.stat(file).then(() => fsp.utimes(file, new Date(), new Date()), () => null) !== null) return name;
@@ -80,16 +80,17 @@ async function clean() {
 const stamp = (s: number) => { const c = Math.max(0, Math.round(s * 100)); return `${Math.floor(c / 360000)}:${String(Math.floor(c / 6000) % 60).padStart(2, '0')}:${String(Math.floor(c / 100) % 60).padStart(2, '0')}.${String(c % 100).padStart(2, '0')}`; };
 const plain = (t: string) => t.replace(/[{}\\]/g, '').replace(/\s+/g, ' ').trim();
 /** Rótulo inicial y letra que se ilumina palabra por palabra al cantarse. Tiempos relativos al inicio del montaje. */
-export function subtitles(p: { w: number; h: number; from: number; to: number; lines: Line[]; title?: { artist: string; song: string } | null }): string {
+export function subtitles(p: { w: number; h: number; from: number; to: number; lines: Line[]; title?: { artist: string; song: string } | null; /** Textos propios de una escena, en tiempos de la canción. */ notes?: { start: number; end: number; text: string }[] }): string {
   const u = Math.min(p.w, p.h) / 1080, tall = p.h > p.w, size = (n: number) => Math.round(n * u), low = Math.round(p.h * (tall ? 0.24 : 0.09)), side = Math.round(p.w * 0.08);
   const style = (name: string, px: number, bold: number, align: number, v: number) => `Style: ${name},Inter,${size(px)},&H00FFFFFF,&H70FFFFFF,&H64000000,&H64000000,${bold},0,0,0,100,100,0,0,1,${(2 * u).toFixed(1)},${(1.5 * u).toFixed(1)},${align},${side},${side},${v},1`;
   const out = ['[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${p.w}`, `PlayResY: ${p.h}`, 'WrapStyle: 0', 'ScaledBorderAndShadow: yes', '', '[V4+ Styles]', 'Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding',
-    style('Letra', 54, -1, 2, low), style('Cancion', 64, -1, 1, low + size(50)), style('Artista', 38, 0, 1, low), '', '[Events]', 'Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text'];
+    style('Letra', 54, -1, 2, low), style('Cancion', 64, -1, 1, low + size(50)), style('Artista', 38, 0, 1, low), style('Texto', 78, -1, 5, 0), '', '[Events]', 'Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text'];
   const say = (st: string, a: number, b: number, t: string) => out.push(`Dialogue: 0,${stamp(a)},${stamp(b)},${st},,0,0,0,,${t}`);
   const titleEnd = p.title ? 4.5 : 0;
   // Si ya se canta mientras se ve el rótulo, este sube arriba y la letra conserva su sitio.
   const top = p.lines.some((l) => l.end > p.from && l.start < p.from + titleEnd), y = Math.round(p.h * (tall ? 0.09 : 0.07)), up = (dy: number) => top ? `\\an7\\pos(${side},${y + size(dy)})` : '';
   if (p.title) { say('Cancion', 0.6, titleEnd, `{\\fad(400,400)${up(0)}}${plain(p.title.song)}`); say('Artista', 0.6, titleEnd, `{\\fad(400,400)${up(74)}}${plain(p.title.artist)}`); }
+  for (const n of p.notes ?? []) { const a = Math.max(0, n.start - p.from), b = Math.min(p.to - p.from, n.end - p.from); if (b - a >= 0.2) say('Texto', a, b, `{\\fad(150,150)}${plain(n.text)}`); }
   p.lines.forEach((l, i) => {
     const a = Math.max(l.start - 0.25, p.lines[i - 1]?.end ?? 0, p.from), next = p.lines[i + 1], b = Math.min(l.end + 0.35, next ? Math.max(l.end, next.start - 0.25) : Infinity, p.to); // cada frase se va cuando entra la siguiente
     if (b - a < 0.2) return;

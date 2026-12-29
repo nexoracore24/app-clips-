@@ -102,6 +102,7 @@ export const tiktok: Connector = {
     { limit: 'Sin auditoría de TikTok, la publicación directa solo funciona en privado, con la cuenta en privado y con 5 usuarios al día.', alternative: '«Enviar a borradores»: el vídeo llega a la app de TikTok y lo publicas tú con un toque.' },
     { limit: 'TikTok declara no aceptable una herramienta que solo sube contenido a cuentas propias o de tu equipo, así que la auditoría puede ser rechazada.', alternative: 'Mantén el modo borradores, o pide la auditoría si abres AI MUSIC EMPIRE a otros usuarios.' },
     { limit: 'La publicación directa exige que una persona elija la privacidad y dé su consentimiento en cada vídeo.', alternative: 'Por eso siempre pide aprobación, incluso con el artista en modo automático.' },
+    { limit: 'La API no deja leer ni contestar comentarios.', alternative: 'Contéstalos en la app de TikTok.' },
     { limit: 'Un borrador no puede llevar el texto: la API no lo admite.', alternative: 'La app te muestra el texto listo para copiar.' },
   ],
   authUrl: (state, redirect) => `https://www.tiktok.com/v2/auth/authorize/?${form({ client_key: need().id, scope: SCOPES.join(','), response_type: 'code', redirect_uri: redirect, state })}`,

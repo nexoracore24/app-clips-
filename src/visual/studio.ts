@@ -50,7 +50,7 @@ export async function createCollection(q: StudioRequest, by: 'user' | 'ai' = 'us
     for (const s of list) {
       const wanted = q.resolution ?? s.resolution ?? '1K';
       const spec: Spec = { aspect: tpl ? s.aspect : q.aspect ?? s.aspect, resolution: model.resolutions.includes(wanted) ? wanted : model.resolutions.at(-1)!, brief: s.brief ?? q.brief ?? '', outfit: q.outfit ?? '',
-        title: ['cover', 'promo'].includes(s.kind) ? q.title ?? '' : '', songId: q.songId ?? null, baseAssetId: q.baseAssetId ?? null, baseUse: q.baseUse, feedback: [] };
+        title: s.kind === 'logo' ? q.title || artist.name : ['cover', 'promo'].includes(s.kind) ? q.title ?? '' : '', songId: q.songId ?? null, baseAssetId: q.baseAssetId ?? null, baseUse: q.baseUse, feedback: [] };
       ids.push(await insert({ artistId: q.artistId, collectionId: col.id, identityId: s.person ? identity!.id : null, shot: s.id, spec, provider: provider.id, model: model.id }, c));
     }
     return { id: col.id, generations: ids };
@@ -89,7 +89,7 @@ export const imageHandler: Handler = {
       const chosen: Ref[] = (identity?.refs ?? []).slice(0, model.maxRefs - (spec.baseAssetId ? 1 : 0));
       const ids = [...chosen.map((r) => r.asset_id), ...(spec.baseAssetId ? [spec.baseAssetId] : [])];
       const image = await paidCall({
-        label: provider.label, state, giveUpMs: GIVE_UP_MS, keep: { tries, refs: ids },
+        label: provider.label, state, cost: { artistId: g.artist_id, kind: 'image', label: `Imagen: ${shot.label}`, usd: config.imageUsd, estimated: true }, giveUpMs: GIVE_UP_MS, keep: { tries, refs: ids },
         save: (st, calls) => update(g.id, 'state=$2, calls=greatest(calls+$3,0)', [st, calls]),
         poll: (jobId) => provider.poll!(jobId),
         start: async () => {
@@ -145,7 +145,7 @@ export async function approve(id: string, o: { sheet?: boolean } = {}) {
     await c.query(`UPDATE assets SET review='approved', video_ready=$2 WHERE id=$1`, [asset.id, videoReady(asset, g.identity_check)]);
     if (g.spec.songId && shot.kind === 'cover') await c.query('UPDATE songs SET cover_asset_id=$2 WHERE id=$1', [g.spec.songId, asset.id]);
     await c.query('UPDATE video_scenes SET image_asset_id=$2 WHERE image_generation_id=$1', [id, asset.id]);
-    if (shot.kind !== 'reference') await enqueue('image_exports', { assetId: asset.id }, { dedupeKey: `exports:${asset.id}`, maxAttempts: 3 }, c);
+    if (!['reference', 'logo'].includes(shot.kind)) await enqueue('image_exports', { assetId: asset.id }, { dedupeKey: `exports:${asset.id}`, maxAttempts: 3 }, c);
   });
   try {
     if (shot.id === 'casting') {

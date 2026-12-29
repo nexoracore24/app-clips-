@@ -11,7 +11,7 @@ export const ROLES: Record<RefRole, { label: string; en: string }> = {
 };
 
 export interface Shot {
-  id: string; label: string; kind: 'photo' | 'reference' | 'cover' | 'promo' | 'scene'; aspect: Aspect; en: string;
+  id: string; label: string; kind: 'photo' | 'reference' | 'cover' | 'promo' | 'scene' | 'logo'; aspect: Aspect; en: string;
   /** Sale el artista: se exige identidad y se comprueba el rostro. */
   person: boolean;
   /** El rostro debe verse: si no aparece, se repite. */
@@ -36,6 +36,7 @@ export const SHOTS: Shot[] = [
   shot('lifestyle', 'Cotidiana', 'photo', '4:5', 'Candid lifestyle photograph in a real location, natural light, unposed.', { face: true }),
   shot('cover_portrait', 'Portada con el artista', 'cover', '1:1', 'Music cover art built around the artist, one strong idea, bold composition that still reads at thumbnail size.', { face: true, resolution: '2K' }),
   shot('cover_concept', 'Portada conceptual', 'cover', '1:1', 'Conceptual music cover art without people: one symbolic object or place that represents the song, bold composition that still reads at thumbnail size.', { person: false, resolution: '2K' }),
+  shot('logo', 'Logotipo', 'logo', '1:1', 'Flat vector-style logo for a music artist, centred on a plain solid white background with wide margins, one or two solid colours, crisp edges, no gradients, no mock-up, no photograph; still recognisable at 32 pixels.', { person: false }),
   shot('promo_feed', 'Promoción para el muro', 'promo', '4:5', 'Promotional image for a music release, artist waist up, clean area at the top for a headline added later.', { face: true }),
   shot('promo_vertical', 'Promoción vertical', 'promo', '9:16', 'Vertical promotional image for a music release, artist centred, top 15% and bottom 25% of the frame kept simple because the app covers them.', { face: true }),
   shot('promo_wide', 'Miniatura de YouTube', 'promo', '16:9', 'YouTube thumbnail photograph: artist close and expressive on one side of the frame, simple contrasting background on the other, nothing important in the bottom right corner.', { face: true }),

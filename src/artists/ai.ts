@@ -11,6 +11,7 @@ import type { Handler } from '../core/queue.ts';
 import { bestHours, compare, MIN_POSTS_FOR_INSIGHTS, postResults } from '../social/analytics.ts';
 import { createPost } from '../social/posts.ts';
 import { connector } from '../social/registry.ts';
+import { assertRoom, record } from '../core/budget.ts';
 import { Identity } from './identity.ts';
 import { askOpenai, openaiModel } from './openai.ts';
 import { zonedTime } from './time.ts';
@@ -22,10 +23,11 @@ const claudeReady = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHRO
 export const aiProvider = (): 'openai' | 'anthropic' | null => openaiReady() && (process.env.AI_PROVIDER === 'openai' || !claudeReady()) ? 'openai' : claudeReady() ? 'anthropic' : null;
 export const aiConfigured = () => aiProvider() !== null;
 export const aiLabel = () => { const p = aiProvider(); return p === 'openai' ? `ChatGPT (${openaiModel()})` : p && 'Claude'; };
-export const NO_AI = 'Falta conectar la IA que escribe: define OPENAI_API_KEY (ChatGPT) o ANTHROPIC_API_KEY (Claude).';
+export const NO_AI = 'Falta conectar la IA que escribe: pon la clave de ChatGPT o de Claude en Conexiones.';
 
 async function ask<T extends z.ZodType>(schema: T, system: string, content: Anthropic.Beta.BetaContentBlockParam[], effort: 'low' | 'medium' | 'high' = 'medium'): Promise<z.infer<T>> {
   if (!aiConfigured()) throw new UserError(NO_AI, 503);
+  await assertRoom();
   if (aiProvider() === 'openai') return askOpenai(schema, system, content, effort);
   try {
     const r = await new Anthropic().beta.messages.parse({
@@ -33,6 +35,7 @@ async function ask<T extends z.ZodType>(schema: T, system: string, content: Anth
       betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
       output_config: { effort, format: betaZodOutputFormat(schema) },
     });
+    void record({ artistId: null, kind: 'text', label: 'Texto con Claude', usd: (r.usage.input_tokens * 4 + r.usage.output_tokens * 20) / 1e6 });
     if (r.stop_reason === 'refusal') throw new PlatformError('permanent', 'ai_refusal', 'La IA ha rechazado esta petición. Cambia las indicaciones.');
     if (r.stop_reason !== 'end_turn' || !r.parsed_output) throw new PlatformError('transient', 'ai_output', 'La IA no completó la respuesta. Inténtalo otra vez.');
     return schema.parse(r.parsed_output);

@@ -2,13 +2,22 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>AI MUSIC EMPIRE</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Empire">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#fffdf8" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#211d19" media="(prefers-color-scheme:dark)">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header id="top" hidden>
   <a class="brand" href="#inicio">AI MUSIC <b>EMPIRE</b></a>
+  <button id="menu" aria-expanded="false" aria-controls="nav">Menú</button>
   <nav id="nav"></nav>
   <select id="artist" aria-label="Artista"></select>
 </header>

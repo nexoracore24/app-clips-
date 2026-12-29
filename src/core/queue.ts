@@ -24,7 +24,7 @@ export async function enqueue(type: string, payload: object,
 }
 
 /** SKIP LOCKED permite varios workers sin que dos cojan el mismo trabajo. Un arriendo vencido (worker caído) se recupera. */
-export const HEAVY = ['image', 'image_exports', 'vertical', 'plan', 'recommend', 'voice', 'storyboard', 'take', 'render', 'short', 'write_song', 'record_song', 'production'];
+export const HEAVY = ['image', 'image_exports', 'vertical', 'plan', 'recommend', 'voice', 'storyboard', 'take', 'render', 'short', 'write_song', 'record_song', 'production', 'offsite'];
 /** Carriles separados: generar imágenes o vídeo nunca retrasa una publicación. Sin carril, coge cualquiera. */
 export function claim(lane?: 'light' | 'heavy'): Promise<Job | undefined> {
   return one<Job>(

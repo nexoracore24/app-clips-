@@ -7,7 +7,7 @@ import { fullCaption, num, type Connector, type PublishContext } from './types.t
 
 // Instagram API with Instagram Login: cuentas profesionales, sin necesidad de página de Facebook.
 const HOST = 'graph.instagram.com';
-const SCOPES = ['instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_insights'];
+const SCOPES = ['instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_insights', 'instagram_business_manage_comments'];
 const creds = () => platformCredentials('INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET');
 const need = () => creds() ?? (() => { throw new PlatformError('permanent', 'not_configured', 'Falta configurar la app de Instagram'); })();
 
@@ -44,6 +44,14 @@ export const instagram: Connector = {
     { limit: 'Publicar en cuentas ajenas a tu equipo exige App Review de Meta.', alternative: 'Tus propias cuentas funcionan añadiéndolas como evaluadores de la app.' },
   ],
   authUrl: (state, redirect) => `https://www.instagram.com/oauth/authorize?${form({ client_id: need().id, redirect_uri: redirect, response_type: 'code', scope: SCOPES.join(','), state })}`,
+  comments: {
+    scope: 'instagram_business_manage_comments',
+    async list(token, me, id) {
+      const r = await graph(HOST, `${id}/comments`, token, { params: { fields: 'id,text,username,timestamp,like_count,replies{username}', limit: 50 } });
+      return (r.data ?? []).filter((c: any) => c.username !== me.username && c.text).map((c: any) => ({ id: String(c.id), author: c.username ?? '', text: c.text, likes: num(c.like_count), at: c.timestamp, answered: (c.replies?.data ?? []).some((x: any) => x.username === me.username) }));
+    },
+    async reply(token, id, text) { await graph(HOST, `${id}/replies`, token, { method: 'POST', params: { message: text } }); },
+  },
   async exchange(code, redirect) {
     const { id, secret } = need();
     const r = await call('https://api.instagram.com/oauth/access_token', {

@@ -7,6 +7,7 @@ import { UserError } from '../core/errors.ts';
 import type { Asset } from '../core/media.ts';
 import { notify } from '../core/notify.ts';
 import { enqueue, type Handler } from '../core/queue.ts';
+import { nextIdea } from './agents.ts';
 import { pickMusicModel } from '../music/providers/registry.ts';
 import { priceOf } from '../music/providers/types.ts';
 import { recordSong, reviewTake as reviewSongTake, rewriteSong, writeSong } from '../music/studio.ts';
@@ -38,7 +39,7 @@ export const PhotoConfig = z.object({
   move: z.enum(Object.keys(MOVES) as [Move, ...Move[]]).default('groove'), hd: z.boolean().default(false), lyrics: z.boolean().default(true), model: z.string().max(100).regex(/^[\w-]+:[\w./-]+$/).optional(),
 });
 export type Config = z.infer<typeof ReleaseConfig> & Partial<z.infer<typeof PhotoConfig>>;
-export const STEPS = { release: ['lyrics', 'record', 'voice', 'face', 'cover', 'clip', 'render', 'shorts', 'posts', 'results'], photo: ['voice', 'clip', 'render'] } as const;
+export const STEPS = { release: ['idea', 'lyrics', 'record', 'voice', 'face', 'cover', 'clip', 'render', 'shorts', 'posts', 'results'], photo: ['voice', 'clip', 'render'] } as const;
 type Step = typeof STEPS.release[number];
 
 interface AskInfo { code: string; text: string; /** Página donde se resuelve. */ link?: string; /** Se puede seguir sin esto. */ skip?: boolean; /** Se comprueba solo cada minuto por si ya está resuelto. */ watch?: boolean; /** Dinero que falta. */ usd?: number; /** Texto del botón principal. */ go?: string }
@@ -101,13 +102,19 @@ const songOf = (p: Production) => p.config.songId ? songById(p.config.songId) : 
 const clipOf = (p: Production) => one('SELECT * FROM videoclips WHERE production_id=$1', [p.id]);
 const auto = (p: Production) => p.kind === 'photo' || !p.config.review;
 
+async function idea(p: Production): Promise<Out> {
+  if (p.config.songId || p.config.brief.trim() || await songOf(p)) return 'next';
+  const r = await nextIdea(p.artist_id); if (!r) return 'next';
+  p.config.brief = r.idea; await db().query('UPDATE productions SET config=$2 WHERE id=$1', [p.id, p.config]);
+  await event(p, `Próxima canción: ${r.idea} Motivo: ${r.why}`); return 'next';
+}
 async function lyrics(p: Production): Promise<Out> {
   const s = await songOf(p); if (s?.audio_asset_id) return 'next';
   if (!s) { await writeSong(p.artist_id, { brief: p.config.brief, seconds: p.config.seconds, instrumental: p.config.instrumental, productionId: p.id }); return WAIT; }
   if (s.writing === 'working') return WAIT;
   if (s.writing === 'failed' || !s.sections.length) { if (p.data.ok.rewrite) { await rewriteSong(s.id); await spendGrants(p); return WAIT; } throw new Ask({ code: 'rewrite', text: s.writing_error || 'Esta canción todavía no tiene letra.', link: '#musica', go: 'Escribirla otra vez' }); }
   if (!auto(p) && !p.data.ok.lyrics) throw new Ask({ code: 'lyrics', text: `Lee la letra de «${s.title}». Puedes cambiarla antes de grabar.`, link: '#musica', go: 'Me gusta, grabar' });
-  await event(p, `Letra escrita: «${s.title}»`); return 'next';
+  await event(p, `Letra escrita: «${s.title}»${s.critique ? `. Crítico: ${s.critique}` : ''}`); return 'next';
 }
 async function record(p: Production): Promise<Out> {
   const s = await songOf(p); if (s.audio_asset_id) return 'next';
@@ -271,7 +278,7 @@ async function results(p: Production): Promise<Out> {
   if (aiConfigured() && all.filter((x) => x.views !== null).length >= MIN_POSTS_FOR_INSIGHTS) await enqueue('recommend', { artistId: p.artist_id }, { dedupeKey: `recommend:${p.artist_id}`, maxAttempts: 3 });
   return 'next';
 }
-const RUN: Record<Step, (p: Production) => Promise<Out>> = { lyrics, record, voice, face, cover, clip, render, shorts, posts, results };
+const RUN: Record<Step, (p: Production) => Promise<Out>> = { idea, lyrics, record, voice, face, cover, clip, render, shorts, posts, results };
 const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
 // ---------- Motor

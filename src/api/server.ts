@@ -11,12 +11,15 @@ import { safeEqual, sign } from '../core/crypto.ts';
 import { db, one, rows, tx } from '../core/db.ts';
 import { PlatformError, UserError } from '../core/errors.ts';
 import { ingest, mediaPath, verifyMedia } from '../core/media.ts';
+import { expenseReport } from '../core/budget.ts';
 import { health } from '../core/monitor.ts';
+import { checkKey, deleteKeys, listKeys, saveKeys, setPlain } from '../core/vault.ts';
 import { musicRoutes, musicStatus } from '../music/routes.ts';
 import { pilotRoutes, pilotStatus } from '../autopilot/routes.ts';
 import { enqueue } from '../core/queue.ts';
 import { accessToken, beginConnect, candidates, chooseCandidate, disconnect, finishConnect, listAccounts, redirectUri } from '../social/accounts.ts';
-import { checkAccount, compare, followerHistory, overview, postResults } from '../social/analytics.ts';
+import { dismissComment, listComments, sendReply, suggestReply } from '../social/comments.ts';
+import { campaignReport, checkAccount, compare, followerHistory, overview, postResults } from '../social/analytics.ts';
 import { cancel, createPost, editTarget, resolveUncertain, schedule } from '../social/posts.ts';
 import { connector, connectors } from '../social/registry.ts';
 import { creatorInfo } from '../social/tiktok.ts';
@@ -82,19 +85,24 @@ export async function buildServer(): Promise<FastifyInstance> {
 
   // ---- Acceso
   const fails = new Map<string, { n: number; until: number }>();
-  app.post('/api/login', async (req, reply) => {
+  const checkPassword = (req: { ip: string }, password: string, status = 401) => {
     const f = fails.get(req.ip);
     if (f && f.n >= 5 && f.until > Date.now()) throw new UserError('Demasiados intentos. Espera 15 minutos.', 429);
-    const { password } = z.object({ password: z.string().max(500) }).parse(req.body);
     if (!safeEqual(sign(password, 'password'), sign(config.password, 'password'))) {
       if (fails.size > 10_000) fails.clear();
       fails.set(req.ip, { n: (f && f.until > Date.now() ? f.n : 0) + 1, until: Date.now() + 15 * 60_000 });
-      throw new UserError('Contraseña incorrecta', 401);
+      throw new UserError('Contraseña incorrecta', status);
     }
     fails.delete(req.ip);
-    reply.header('set-cookie', `empire=${session(Date.now() + SESSION_MS)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MS / 1000}${config.publicUrl.startsWith('https') ? '; Secure' : ''}`);
-    return { ok: true };
+  };
+  const Pass = z.string().max(500), enter = (reply: any) => reply.header('set-cookie', `empire=${session(Date.now() + SESSION_MS)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MS / 1000}${config.publicUrl.startsWith('https') ? '; Secure' : ''}`);
+  app.post('/api/login', async (req, reply) => { checkPassword(req, z.object({ password: Pass }).parse(req.body).password); enter(reply); return { ok: true }; });
+  app.put('/api/password', async (req, reply) => {
+    const b = z.object({ current: Pass, next: z.string().min(10, 'usa al menos 10 caracteres').max(500) }).parse(req.body);
+    checkPassword(req, b.current, 403); await setPlain('APP_PASSWORD', b.next); enter(reply); return { ok: true };
   });
+  // Lo único que enseña secretos, y pide otra vez la contraseña: sin estas dos frases no se puede recuperar una copia en otro servidor.
+  app.post('/api/recovery', async (req) => { checkPassword(req, z.object({ password: Pass }).parse(req.body).password, 403); return { encryptionKey: process.env.ENCRYPTION_KEY, passphrase: process.env.BACKUP_PASSPHRASE || null }; });
   app.post('/api/logout', async (_q, reply) => { reply.header('set-cookie', 'empire=; Path=/; HttpOnly; Max-Age=0'); return { ok: true }; });
   // Sin sesión solo se dice si está bien y qué falla, sin cifras: lo consultan Docker y el vigilante externo.
   app.get('/api/health', async (req, reply) => { if (!(req.query as any).full) { await one('SELECT 1'); return { ok: true }; } const h = await health(); return reply.code(h.ok ? 200 : 503).send({ ok: h.ok, problems: h.problems }); });
@@ -111,6 +119,16 @@ export async function buildServer(): Promise<FastifyInstance> {
   app.get('/api/notifications', () => rows('SELECT * FROM notifications ORDER BY id DESC LIMIT 100'));
   app.post('/api/notifications/read', async () => { await db().query('UPDATE notifications SET read_at=now() WHERE read_at IS NULL'); return { ok: true }; });
   app.get('/api/jobs', () => rows('SELECT id,type,status,run_at,attempts,max_attempts,last_error,updated_at FROM jobs ORDER BY updated_at DESC LIMIT 100'));
+
+  // ---- Claves y gastos
+  const KeyId = z.object({ id: z.string().max(40) });
+  app.get('/api/keys', async () => (await listKeys()).map((g) => ({ ...g, redirectUri: Object.hasOwn(connectors, g.id) ? redirectUri(g.id) : null })));
+  app.put('/api/keys/:id', (req) => saveKeys(KeyId.parse(req.params).id, z.record(z.string(), z.string().max(4000)).parse(req.body)));
+  app.post('/api/keys/:id/check', (req) => checkKey(KeyId.parse(req.params).id));
+  app.delete('/api/keys/:id', (req) => deleteKeys(KeyId.parse(req.params).id));
+  app.get('/api/expenses', () => expenseReport());
+  app.put('/api/expenses/limit', async (req) => { await setPlain('MONTHLY_LIMIT_USD', String(z.object({ usd: z.number().min(0).max(10_000) }).parse(req.body).usd)); return { ok: true }; });
+  app.put('/api/writer', async (req) => { await setPlain('AI_PROVIDER', z.object({ provider: z.enum(['openai', 'anthropic']) }).parse(req.body).provider); return { ok: true, writer: aiLabel() }; });
 
   // ---- Artistas (manuales y de IA comparten todo lo demás)
   app.get('/api/artists', () => rows(`SELECT a.*, coalesce((SELECT r.asset_id FROM identity_refs r JOIN visual_identities v ON v.id=r.identity_id WHERE v.artist_id=a.id AND v.is_active AND r.role='face_front' LIMIT 1),
@@ -262,6 +280,11 @@ export async function buildServer(): Promise<FastifyInstance> {
   });
 
   // ---- Analítica
+  app.get('/api/campaigns/:id/report', (req) => campaignReport(Params.parse(req.params).id));
+  app.get('/api/comments', (req) => { const b = z.object({ artistId: id.optional(), all: z.literal('1').optional() }).parse(req.query); return listComments(b.artistId ?? null, !!b.all); });
+  app.post('/api/comments/:id/suggest', (req) => suggestReply(Params.parse(req.params).id));
+  app.post('/api/comments/:id/reply', (req) => sendReply(Params.parse(req.params).id, z.object({ text: z.string().trim().min(1).max(1000) }).parse(req.body).text));
+  app.post('/api/comments/:id/dismiss', (req) => dismissComment(Params.parse(req.params).id));
   app.get('/api/analytics', async (req) => {
     const q = ArtistQuery.parse(req.query), a = q.artistId ?? null;
     const [posts, groups, followers] = await Promise.all([postResults(a, q.days), compare(q.by, a, q.days), followerHistory(a, q.days)]);

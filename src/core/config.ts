@@ -34,6 +34,10 @@ export const config = {
   get videoFast() { return env.VIDEO_FAST === '1'; },
   /** Lo que se reserva por imagen al calcular presupuestos. Ajústalo al precio de tu proveedor. */
   imageUsd: Number(env.IMAGE_USD ?? 0.15),
+  /** Reserva por segundo de vídeo cuando el proveedor no publica un precio por uso. Prudente a propósito. */
+  videoUsd: Number(env.VIDEO_USD ?? 0.4),
+  /** Tope de gasto de toda la aplicación al mes. Se cambia en Gastos. */
+  get monthlyLimitUsd() { const n = Number(env.MONTHLY_LIMIT_USD || 50); return Number.isFinite(n) && n >= 0 ? n : 50; },
   /** Repeticiones automáticas cuando el rostro generado no coincide. */
   identityRetries: Number(env.IDENTITY_RETRIES ?? 1),
   maxUploadBytes: Number(env.MAX_UPLOAD_MB ?? 1024) * 1024 * 1024,

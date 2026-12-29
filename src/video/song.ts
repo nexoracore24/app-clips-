@@ -123,7 +123,7 @@ async function separate(audio: Asset): Promise<Buffer> {
 export async function prepareVoice(songId: string) {
   const song = await songById(songId), audio = await songAudio(song), a = await analysis(songId);
   const lrc = parseLrc(song.lyrics, a.duration);
-  if (!voiceToolsConfigured() && !(song.vocals_asset_id && lrc)) throw new UserError('Para separar la voz y sincronizar la letra define ELEVENLABS_API_KEY. O sube tú la pista de voz sola y pega la letra con tiempos (formato LRC).', 503);
+  if (!voiceToolsConfigured() && !(song.vocals_asset_id && lrc)) throw new UserError('Para separar la voz y sincronizar la letra conecta ElevenLabs en Conexiones. O sube tú la pista de voz sola y pega la letra con tiempos (formato LRC).', 503);
   await db().query(`UPDATE songs SET voice_status='working', voice_error=NULL, voice_state='{}' WHERE id=$1`, [songId]);
   await enqueue('voice', { songId, audioId: audio.id }, { dedupeKey: `voice:${songId}`, maxAttempts: 4 });
 }
@@ -134,7 +134,7 @@ export const voiceHandler: Handler = {
     let state: PaidState & { step?: string } = song.voice_state;
     const paid = async (step: string, start: () => Promise<Buffer>) => {
       const mine = state.step === step ? state : {};
-      const r = await paidCall({ label: 'ElevenLabs', state: mine, giveUpMs: 0, keep: {}, start: async () => ({ file: await start() }), poll: async () => null,
+      const r = await paidCall({ label: 'ElevenLabs', state: mine, cost: { artistId: song.artist_id, kind: 'voice', label: step === 'voz' ? `Separar la voz de «${song.title}»` : `Colocar la letra de «${song.title}»`, usd: (step === 'voz' ? 0.2 : 0.04) * (audio.duration_ms ?? 0) / 60_000, estimated: true }, giveUpMs: 0, keep: {}, start: async () => ({ file: await start() }), poll: async () => null,
         save: (s) => { state = { ...s, step }; return db().query('UPDATE songs SET voice_state=$2 WHERE id=$1', [songId, state]); } });
       return r!;
     };

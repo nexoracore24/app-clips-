@@ -50,9 +50,14 @@ export interface Connector {
   publish(ctx: PublishContext): Promise<PublishResult>;
   metrics(token: string, accountId: string, externalId: string, format: string): Promise<Metrics>;
   followers(token: string, accountId: string): Promise<{ followers: number | null; raw: unknown }>;
+  /** Leer y contestar comentarios. Sin esto, la API de la red no lo permite. */
+  comments?: { scope: string; list(token: string, me: { id: string; username: string }, externalId: string): Promise<RemoteComment[]>; reply(token: string, commentId: string, text: string): Promise<void> };
   /** Reglas propias de la red, además de las comunes. */
   validate?(c: TargetContent, assets: Asset[]): string[];
 }
+
+/** `answered`: la propia cuenta ya contestó. */
+export interface RemoteComment { id: string; author: string; text: string; likes: number | null; at: string; answered: boolean }
 
 export const num = (v: unknown): number | null => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 

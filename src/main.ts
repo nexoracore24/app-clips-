@@ -2,14 +2,17 @@ import { buildServer } from './api/server.ts';
 import { config } from './core/config.ts';
 import { closeDb, migrate } from './core/db.ts';
 import { handlers, runScheduler } from './core/loop.ts';
+import { fetchOffsite } from './core/offsite.ts';
 import { runWorker } from './core/queue.ts';
+import { loadVault, watchVault } from './core/vault.ts';
 
 const role = process.argv[2] ?? 'all';
-if (!['all', 'web', 'worker'].includes(role)) { console.error('Uso: node src/main.ts [all|web|worker]'); process.exit(1); }
+if (role === 'traer-copia') { console.log(await fetchOffsite(config.backupDir ?? '/backups')); process.exit(0); }
+if (!['all', 'web', 'worker'].includes(role)) { console.error('Uso: node src/main.ts [all|web|worker|traer-copia]'); process.exit(1); }
 void config.encryptionKey; // falla al arrancar, no a mitad de una publicación
-await migrate();
+await migrate(); await loadVault();
 
-const stop = new AbortController();
+const stop = new AbortController(); watchVault(stop.signal);
 const running: Promise<unknown>[] = [];
 const app = role === 'worker' ? null : await buildServer();
 if (app) { await app.listen({ port: config.port, host: '0.0.0.0' }); console.log(`AI MUSIC EMPIRE en ${config.publicUrl}`); }

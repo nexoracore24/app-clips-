@@ -20,7 +20,7 @@ import type { Frame } from './providers/types.ts';
 import { analysis, audioTask, songAudio, songById, sung, type Line, type Voice } from './song.ts';
 
 export interface Settings { pace: Pace; sing: number; animate: number; director: 'ai' | 'template'; look: Look; lyrics: boolean; title: boolean; hd: boolean }
-interface Scene { id: string; clip_id: string; start_ms: number; end_ms: number; mode: Mode; shot: string; description: string; motion: Motion; transition: 'cut' | 'fade' | 'flash'; image_asset_id: string | null; image_generation_id: string | null; footage_asset_id: string | null; footage_offset_ms: number; image_status?: string | null }
+interface Scene { id: string; clip_id: string; start_ms: number; end_ms: number; mode: Mode; shot: string; description: string; motion: Motion; transition: 'cut' | 'fade' | 'flash'; image_asset_id: string | null; image_generation_id: string | null; footage_asset_id: string | null; footage_offset_ms: number; overlay: string; look: Look | null; image_status?: string | null }
 interface TakeSpec { startMs: number; endMs: number; leadMs: number; hd: boolean; feedback: string[]; imageId: string | null; videoId: string | null; videoOffsetMs: number; prompt: string }
 interface Take { id: string; scene_id: string | null; artist_id: string; mode: Mode; spec: TakeSpec; provider: string; model: string; seconds: number; status: string; asset_id: string | null; offset_ms: number; duration_ms: number | null; calls: number; state: any }
 
@@ -126,7 +126,7 @@ export async function faceOf(a: Asset): Promise<Box | null> {
   if (a.face) return a.face.box ?? null;
   try { const box = (await faces.analyze(a))[0]?.box ?? null; await db().query('UPDATE assets SET face=$2 WHERE id=$1', [a.id, { box }]); return box; } catch { return null; }
 }
-export interface ScenePatch { mode?: Mode; shot?: string; description?: string; motion?: Motion; transition?: Scene['transition']; image_asset_id?: string | null; footage_asset_id?: string | null; footage_offset_ms?: number; end_ms?: number }
+export interface ScenePatch { mode?: Mode; shot?: string; description?: string; motion?: Motion; transition?: Scene['transition']; image_asset_id?: string | null; footage_asset_id?: string | null; footage_offset_ms?: number; end_ms?: number; overlay?: string; look?: Look | null }
 export async function editScene(id: string, b: ScenePatch) {
   const s = await sceneById(id), clip = await clipById(s.clip_id); editable(clip);
   if (b.image_asset_id) {
@@ -152,8 +152,8 @@ export async function editScene(id: string, b: ScenePatch) {
       const { duration_ms } = await one('SELECT duration_ms FROM assets WHERE id=$1', [n.footage_asset_id], c);
       if (n.footage_offset_ms + n.end_ms - n.start_ms > duration_ms + 60) throw new UserError('Ese vídeo es más corto que la escena desde el punto elegido.');
     }
-    await c.query('UPDATE video_scenes SET end_ms=$2,mode=$3,shot=$4,description=$5,motion=$6,transition=$7,image_asset_id=$8,image_generation_id=$9,footage_asset_id=$10,footage_offset_ms=$11 WHERE id=$1',
-      [id, n.end_ms, n.mode, n.shot, n.description, n.motion, n.transition, n.image_asset_id, n.image_generation_id, n.footage_asset_id, n.footage_offset_ms]);
+    await c.query('UPDATE video_scenes SET end_ms=$2,mode=$3,shot=$4,description=$5,motion=$6,transition=$7,image_asset_id=$8,image_generation_id=$9,footage_asset_id=$10,footage_offset_ms=$11,overlay=$12,look=$13 WHERE id=$1',
+      [id, n.end_ms, n.mode, n.shot, n.description, n.motion, n.transition, n.image_asset_id, n.image_generation_id, n.footage_asset_id, n.footage_offset_ms, n.overlay, n.look]);
   });
   await touch(s.clip_id);
 }
@@ -163,7 +163,7 @@ export async function splitScene(id: string) {
   if (at - s.start_ms < 700 || s.end_ms - at < 700) throw new UserError('Esta escena es demasiado corta para dividirla.');
   await tx(async (c) => {
     await c.query('UPDATE video_scenes SET end_ms=$2 WHERE id=$1', [id, at]);
-    await c.query(`INSERT INTO video_scenes(clip_id,start_ms,end_ms,mode,shot,description,motion,image_asset_id,image_generation_id,footage_asset_id,footage_offset_ms) SELECT clip_id,$2,$3,mode,shot,description,motion,image_asset_id,image_generation_id,footage_asset_id,footage_offset_ms+$2-start_ms FROM video_scenes WHERE id=$1`, [id, at, s.end_ms]);
+    await c.query(`INSERT INTO video_scenes(clip_id,start_ms,end_ms,mode,shot,description,motion,image_asset_id,image_generation_id,footage_asset_id,footage_offset_ms,look) SELECT clip_id,$2,$3,mode,shot,description,motion,image_asset_id,image_generation_id,footage_asset_id,footage_offset_ms+$2-start_ms,look FROM video_scenes WHERE id=$1`, [id, at, s.end_ms]);
   });
   await touch(s.clip_id);
 }
@@ -273,7 +273,7 @@ export const takeHandler: Handler = {
     if (!asset) {
       const { provider, model } = pickVideoModel(t.mode as 'animate' | 'lipsync', `${t.provider}:${t.model}`, !!s.videoId);
       const file = await paidCall({
-        label: provider.label, state: t.state, giveUpMs: GIVE_UP_MS, keep: {}, save: (st, calls) => update(t.id, 'state=$2, calls=greatest(calls+$3,0)', [st, calls]), poll: (id) => provider.poll(id),
+        label: provider.label, state: t.state, cost: { artistId: t.artist_id, kind: 'video', label: `${t.mode === 'lipsync' ? 'Escena cantada' : 'Escena animada'}, ${Math.ceil(t.seconds)} s`, usd: (model.usd ?? config.videoUsd) * t.seconds, estimated: !model.usd }, giveUpMs: GIVE_UP_MS, keep: {}, save: (st, calls) => update(t.id, 'state=$2, calls=greatest(calls+$3,0)', [st, calls]), poll: (id) => provider.poll(id),
         start: async () => {
           const image = s.imageId ? await one<Asset>('SELECT * FROM assets WHERE id=$1', [s.imageId]) : null, source = s.videoId ? await one<Asset>('SELECT * FROM assets WHERE id=$1', [s.videoId]) : null;
           if (s.videoId ? !source : !image) throw new UserError('Se ha borrado la imagen o el vídeo de partida.');
@@ -360,7 +360,7 @@ export async function segments(clipId: string, from: number, to: number, draft: 
   const ids = list.flatMap((s) => [s.image_asset_id, s.footage_asset_id, chosenTake(s, takes)?.asset_id]).filter((x): x is string => !!x), assets = new Map((await rows<Asset>('SELECT * FROM assets WHERE id=ANY($1::uuid[])', [ids])).map((a) => [a.id, a]));
   return Promise.all(list.map(async (s, i) => {
     const a = Math.max(s.start_ms, from), b = Math.min(s.end_ms, to), cut = (a - s.start_ms) / 1000, frames = frame(b - from) - frame(a - from), next = list[i + 1];
-    const base = { motion: s.motion, frames, from: 0, fadeIn: s.transition === 'flash' ? 'white' as const : s.transition === 'fade' ? 'black' as const : undefined, fadeOut: next ? next.transition === 'fade' : true };
+    const base = { motion: s.motion, look: s.look ?? undefined, frames, from: 0, fadeIn: s.transition === 'flash' ? 'white' as const : s.transition === 'fade' ? 'black' as const : undefined, fadeOut: next ? next.transition === 'fade' : true };
     const take = s.mode === 'animate' || s.mode === 'lipsync' ? chosenTake(s, takes) : undefined, image = s.image_asset_id ? assets.get(s.image_asset_id) : undefined, face = image ? await faceOf(image) : null;
     const video = take ? assets.get(take.asset_id!) : s.mode === 'footage' && s.footage_asset_id ? assets.get(s.footage_asset_id) : undefined;
     if (video) return { ...base, kind: 'video' as const, file: video.file, face: take ? face : null, from: (take ? takeStart(take, s)! : s.footage_offset_ms / 1000) + cut };
@@ -374,9 +374,9 @@ export const renderHandler: Handler = {
   async run(job) {
     const r = await one(`UPDATE video_renders SET status='rendering', updated_at=now() WHERE id=$1 AND status IN ('queued','rendering') RETURNING *`, [job.payload.renderId]); if (!r) return;
     const clip = await clipById(r.clip_id), song = await songById(clip.song_id), audio = await songAudio(song), artist = await one('SELECT name FROM artists WHERE id=$1', [clip.artist_id]), s: Settings = clip.settings, draft = r.kind === 'draft';
-    const from = r.from_ms / 1000, to = r.to_ms / 1000, { w, h } = sizeOf(r.format, draft), lines: Line[] = s.lyrics ? song.lyric_lines ?? [] : [];
+    const from = r.from_ms / 1000, to = r.to_ms / 1000, { w, h } = sizeOf(r.format, draft), lines: Line[] = s.lyrics ? song.lyric_lines ?? [] : [], notes = (await scenesOf(clip.id)).filter((x) => x.overlay && x.end_ms > r.from_ms && x.start_ms < r.to_ms).map((x) => ({ start: x.start_ms / 1000, end: x.end_ms / 1000, text: x.overlay }));
     const file = await compose({ segments: await segments(clip.id, r.from_ms, r.to_ms, draft), format: r.format, draft, look: s.look, audio, from, to, excerpt: r.kind === 'teaser',
-      ass: lines.length || s.title ? subtitles({ w, h, from, to, lines, title: s.title ? { artist: artist.name, song: song.title } : null }) : null,
+      ass: lines.length || s.title || notes.length ? subtitles({ w, h, from, to, lines, notes, title: s.title ? { artist: artist.name, song: song.title } : null }) : null,
       onProgress: (p) => db().query('UPDATE video_renders SET progress=$2, updated_at=now() WHERE id=$1', [r.id, p]) });
     try {
       const a = await ingest(fs.createReadStream(file), { artistId: clip.artist_id, title: `${artist.name} - ${song.title} (${{ draft: 'borrador', full: 'videoclip', teaser: 'adelanto' }[r.kind as 'full']} ${r.format})`, aiGenerated: true, review: 'pending', format: r.format });

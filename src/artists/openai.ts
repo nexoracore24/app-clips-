@@ -1,5 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
+import { record } from '../core/budget.ts';
 import { PlatformError } from '../core/errors.ts';
 import { call } from '../core/http.ts';
 
@@ -23,6 +24,8 @@ export async function askOpenai<T extends z.ZodType>(schema: T, system: string, 
     if (r.status < 500) throw new PlatformError('permanent', 'ai_request', `OpenAI rechazó la petición: ${message}`);
     throw new PlatformError('transient', 'ai_error', 'La IA no respondió correctamente. Inténtalo otra vez.');
   }
+  // Tarifa del modelo por defecto. Si pones otro con OPENAI_MODEL, el importe apuntado es orientativo.
+  if (r.body.usage) void record({ artistId: null, kind: 'text', label: 'Texto con ChatGPT', usd: ((r.body.usage.input_tokens ?? 0) * 2 + (r.body.usage.output_tokens ?? 0) * 10) / 1e6, estimated: !!process.env.OPENAI_MODEL });
   const out = (r.body.output ?? []).filter((x: any) => x.type === 'message').flatMap((x: any) => x.content ?? []);
   if (out.some((x: any) => x.type === 'refusal')) throw new PlatformError('permanent', 'ai_refusal', 'La IA ha rechazado esta petición. Cambia las indicaciones.');
   let data: unknown; try { data = JSON.parse(out.filter((x: any) => x.type === 'output_text').map((x: any) => x.text).join('')); } catch { /* se trata abajo */ }

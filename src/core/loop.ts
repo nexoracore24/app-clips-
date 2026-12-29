@@ -1,5 +1,6 @@
 import { planHandler, recommendHandler, aiConfigured } from '../artists/ai.ts';
 import { accountSyncHandler, enqueueMetrics, metricsHandler, MIN_POSTS_FOR_INSIGHTS } from '../social/analytics.ts';
+import { commentsHandler, enqueueComments } from '../social/comments.ts';
 import { exportsHandler } from '../visual/exports.ts';
 import { imageHandler } from '../visual/studio.ts';
 import { renderHandler, storyboardHandler, takeHandler } from '../video/engine.ts';
@@ -8,17 +9,20 @@ import { voiceHandler } from '../video/song.ts';
 import { autopilotTick, productionHandler } from '../autopilot/engine.ts';
 import { recordHandler, writeHandler } from '../music/studio.ts';
 import { dispatchDue, publishHandler } from '../social/publisher.ts';
+import { config } from './config.ts';
 import { db, rows } from './db.ts';
 import { makeVertical } from './media.ts';
+import { offsiteConfigured, offsiteHandler } from './offsite.ts';
 import { beat, watch } from './monitor.ts';
 import { notify } from './notify.ts';
 import { enqueue, type Handler } from './queue.ts';
 
 export const handlers: Record<string, Handler> = {
-  publish: publishHandler, metrics: metricsHandler, account_sync: accountSyncHandler, plan: planHandler, recommend: recommendHandler,
+  publish: publishHandler, metrics: metricsHandler, comments: commentsHandler, account_sync: accountSyncHandler, plan: planHandler, recommend: recommendHandler,
   voice: voiceHandler, storyboard: storyboardHandler, take: takeHandler, render: renderHandler, short: shortHandler,
   write_song: writeHandler, record_song: recordHandler, production: productionHandler,
   image: imageHandler, image_exports: exportsHandler,
+  offsite: offsiteHandler,
   vertical: {
     async run(job) { const a = await makeVertical(job.payload.assetId); await notify('info', 'Versión vertical lista', a.title); },
     async onDead(_j, e) { await notify('error', 'No se pudo crear la versión vertical', e.message.slice(0, 300)); },
@@ -41,8 +45,8 @@ export async function runScheduler(signal: AbortSignal) {
   while (!signal.aborted) {
     try {
       await beat(); await dispatchDue();
-      if (Date.now() - last > 60_000) { last = Date.now(); await autopilotTick(); await enqueueMetrics(); await weekly(); }
-      if (Date.now() - checked > 15 * 60_000) { checked = Date.now(); await watch(); }
+      if (Date.now() - last > 60_000) { last = Date.now(); await autopilotTick(); await enqueueMetrics(); await enqueueComments(); await weekly(); }
+      if (Date.now() - checked > 15 * 60_000) { checked = Date.now(); if (offsiteConfigured() && config.backupDir) await enqueue('offsite', {}, { dedupeKey: 'offsite', maxAttempts: 4 }); await watch(); }
     } catch (e: any) { console.error('[scheduler]', e.message); }
     await new Promise((r) => { const t = setTimeout(r, 5000); signal.addEventListener('abort', () => { clearTimeout(t); r(null); }, { once: true }); });
   }

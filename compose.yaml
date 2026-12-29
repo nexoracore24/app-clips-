@@ -9,7 +9,7 @@ services:
       PUBLIC_URL: https://${DOMAIN:?}
       TRUST_PROXY: loopback, uniquelocal
       BACKUP_DIR: /backups
-    volumes: ["media:/data/media", "backups:/backups:ro"]
+    volumes: ["media:/data/media", "backups:/backups"] # la carpeta es de root: la aplicación solo la lee
     logging: &logs { driver: json-file, options: { max-size: 10m, max-file: "5" } }
     healthcheck: { test: [CMD, node, -e, "fetch('http://localhost:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"], interval: 30s, timeout: 5s, start_period: 30s }
     # Deja memoria libre para la base de datos aunque se esté montando un vídeo.

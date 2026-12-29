@@ -7,7 +7,7 @@ import { GRAPH_VERSION, graph, metaError } from './meta.ts';
 import { fullCaption, num, type Connector, type PublishContext, type PublishResult } from './types.ts';
 
 const HOST = 'graph.facebook.com';
-const SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'read_insights'];
+const SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'read_insights', 'pages_read_user_content', 'pages_manage_engagement'];
 const creds = () => platformCredentials('META_APP_ID', 'META_APP_SECRET');
 const need = () => creds() ?? (() => { throw new PlatformError('permanent', 'not_configured', 'Falta configurar la app de Facebook'); })();
 
@@ -98,6 +98,14 @@ export const facebook: Connector = {
     { limit: 'Visualizaciones solo en reels; alcance y retención no se consultan (Meta está retirando esas métricas).', alternative: 'Los datos no disponibles aparecen como «—», nunca como cero.' },
   ],
   authUrl: (state, redirect) => `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth?${form({ client_id: need().id, redirect_uri: redirect, response_type: 'code', scope: SCOPES.join(','), state })}`,
+  comments: {
+    scope: 'pages_manage_engagement',
+    async list(token, me, id) {
+      const r = await graph(HOST, `${id}/comments`, token, { params: { fields: 'id,message,created_time,like_count,from{id,name},comments.limit(25){from{id}}', filter: 'toplevel', order: 'reverse_chronological', limit: 50 } });
+      return (r.data ?? []).filter((c: any) => c.from?.id !== me.id && c.message).map((c: any) => ({ id: String(c.id), author: c.from?.name ?? '', text: c.message, likes: num(c.like_count), at: c.created_time, answered: (c.comments?.data ?? []).some((x: any) => x.from?.id === me.id) }));
+    },
+    async reply(token, id, text) { await graph(HOST, `${id}/comments`, token, { method: 'POST', params: { message: text } }); },
+  },
   async exchange(code, redirect) {
     const { id, secret } = need();
     const token = async (q: Record<string, string>) => {

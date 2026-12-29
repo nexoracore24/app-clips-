@@ -1,0 +1,11 @@
+#cloud-config
+# Pega todo esto en «Cloud config» al crear el servidor. Cambia solo la línea CLAVE.
+write_files:
+  - path: /root/empire.env
+    permissions: '0600'
+    content: |
+      CLAVE='CAMBIA-ESTO-POR-TU-CLAVE'
+      DOMINIO=''
+      RAMA='claude/serene-lamport-clsjkj'
+runcmd:
+  - [bash, -c, "set -a; . /root/empire.env; curl -fsSL \"https://raw.githubusercontent.com/nexoracore24/app-clips-/$RAMA/ops/instalar.sh\" -o /root/instalar.sh && bash /root/instalar.sh && rm -f /root/empire.env"]
