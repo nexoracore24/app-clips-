@@ -11,7 +11,7 @@ import { createPost } from '../social/posts.ts';
 import { connector } from '../social/registry.ts';
 import type { Box } from '../visual/faces.ts';
 import { compareLips } from './audio.ts';
-import { compose, cover, frame, shortText, sizeOf, type Look, type LyricStyle, type Segment } from './compose.ts';
+import { clearOfHook, compose, cover, frame, shortText, sizeOf, type Look, type LyricStyle, type Segment } from './compose.ts';
 import { faceOf, takeStart } from './engine.ts';
 import type { Pace } from './plan.ts';
 import type { Frame } from './providers/types.ts';
@@ -173,7 +173,8 @@ export const shortHandler: Handler = {
     for (const [i, x] of s.shots.entries()) {
       const a = assets.get(x.assetId); if (!a) throw new UserError('Una de las imágenes o tomas ya no está disponible. Pide otra versión.');
       const frames = frame(x.endMs - s.from_ms) - frame(x.startMs - s.from_ms), base = { motion: x.motion, frames, fadeIn: x.transition === 'flash' ? 'white' as const : undefined, fadeOut: i === s.shots.length - 1 };
-      segments.push(x.kind === 'image' ? { ...base, from: 0, kind: 'image', file: a.file, width: a.width!, height: a.height!, face: await faceOf(a), zoom: x.zoom } : { ...base, from: x.atMs / 1000, kind: 'video', file: a.file, face: null });
+      const face = x.kind === 'image' ? await faceOf(a) : null, under = !!face && h > w && x.startMs - s.from_ms < 3400;
+      segments.push(x.kind === 'image' ? { ...base, motion: under ? clearOfHook({ width: a.width!, height: a.height!, face: face!, zoom: x.zoom }, w / h, x.motion) : x.motion, from: 0, kind: 'image', file: a.file, width: a.width!, height: a.height!, face, zoom: x.zoom } : { ...base, from: x.atMs / 1000, kind: 'video', file: a.file, face: null });
     }
     const from = s.from_ms / 1000, to = s.to_ms / 1000;
     const file = await compose({ segments, format: s.format, draft: false, look: s.look, audio, from, to, excerpt: true, ass: shortText({ w, h, from, to, lines: song.lyric_lines ?? [], style: s.lyrics, hook: s.hook, credit: `${artist.name} · ${song.title}`, ending: s.ending }),

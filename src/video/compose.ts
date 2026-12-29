@@ -41,6 +41,16 @@ export function moves(m: Motion, focus: { x: number; y: number }) {
   const wide = at(1, .5, .5), near = at(0.82, x, y + 0.04), Z = 0.86;
   return ({ push_in: [wide, near], pull_out: [near, wide], pan_left: [at(Z, 1, y), at(Z, 0, y)], pan_right: [at(Z, 0, y), at(Z, 1, y)], tilt_up: [at(Z, x, 1), at(Z, x, 0)], tilt_down: [at(Z, x, 0), at(Z, x, 1)], still: [wide, at(0.96, x, y)] } as const)[m];
 }
+/** Altura en pantalla (0 arriba) de lo más alto del rostro durante todo el movimiento. */
+export function faceTop(a: { width: number; height: number; face: Box; zoom: number }, ratio: number, m: Motion): number {
+  const c = cover(a.width, a.height, ratio, a.face, a.zoom), top = (a.face.y - c.y) / c.h, focus = { x: clamp((a.face.x + a.face.w / 2 - c.x) / c.w, 0, 1), y: clamp((a.face.y + a.face.h / 2 - c.y) / c.h, 0, 1) };
+  return Math.min(...moves(m, focus).map((v) => (top - v.y) / v.z));
+}
+/** Mientras se lee la frase del principio, el movimiento no puede llevar la cara debajo del texto. */
+export function clearOfHook(a: Parameters<typeof faceTop>[0], ratio: number, m: Motion): Motion {
+  const LOW = 0.215, list: Motion[] = [m, 'push_in', 'pan_left', 'pan_right', 'tilt_down', 'still'], tops = list.map((x) => faceTop(a, ratio, x));
+  const i = tops.findIndex((t) => t >= LOW); return list[i >= 0 ? i : tops.indexOf(Math.max(...tops))]!;
+}
 function filters(s: Segment, W: number, H: number, look: Look): string {
   const out: string[] = [];
   if (s.kind === 'image') {
