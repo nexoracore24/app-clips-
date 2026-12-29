@@ -48,5 +48,5 @@ button.p{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}butt
 @media(max-width:640px){.still{width:104px}.scene .row>.grow:is(span,b),h1.grow{flex-basis:100%}.scene form label.grow{flex-basis:45%}}
 .shot.short{max-height:420px;margin-top:8px}
 
-.steps{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0 0 16px}.steps li{padding:5px 11px;border:1px solid var(--line);border-radius:99px;font-size:.85rem;color:var(--mute)}.steps .done{color:var(--ok);border-color:currentColor}.steps .now{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+.steps{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:12px 0 16px}.steps li{padding:5px 11px;border:1px solid var(--line);border-radius:99px;font-size:.85rem;color:var(--mute)}.steps .done{color:var(--ok);border-color:currentColor}.steps .now{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
 a.btn{display:inline-flex;align-items:center;text-decoration:none}progress{width:100%;accent-color:var(--acc)}

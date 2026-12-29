@@ -32,8 +32,11 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 | Biblioteca visual permanente | ✅ | Con petición, generador y versión de identidad de cada imagen |
 | Imágenes preparadas para videoclips | ✅ | `video-kit` |
 | Generar logotipos | ⬜ | Se pueden subir |
-| Generar música y voz | ⬜ | La canción se sube |
-| Piloto automático: del artista a la publicación sin intervenir | ⬜ | Cada paso funciona por separado y se lanza a mano |
+| Escribir letras originales | ✅ | Probado con el servicio real de ElevenLabs, sin coste |
+| Grabar canciones con voz | 🟡 | ElevenLabs Music, Google Lyria y MiniMax. Falta grabar una de pago desde la app. Suno no abre su servicio a otras aplicaciones: sus canciones se suben a mano |
+| Discografía: versiones, sencillos, EP y álbumes | ✅ | La subida a Spotify la hace una distribuidora |
+| Animar mi foto en un paso | 🟡 | Foto y canción, y sale el vídeo. Falta probarlo con una clave de fal.ai |
+| Piloto automático: de la canción a los resultados | 🟡 | Probado entero con servicios simulados en las pruebas; falta una vuelta con claves reales y redes conectadas |
 | Guion del videoclip al ritmo de la canción | ✅ | Con IA o sin ella |
 | Labios encajados con la música y la letra | 🟡 | Se generan desde la voz sola, se miden y se corrigen; falta probarlo con un vídeo generado de verdad |
 | Escenas animadas y vídeo propio | 🟡 | Falta probar los conectores con una clave real |
@@ -50,7 +53,9 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 | Número de comentarios | ✅ | Leer y responder comentarios: ⬜ |
 | Recomendaciones y aplicarlas a lo siguiente | ✅ | Desde 5 publicaciones con datos |
 | Campañas | 🟡 | Agrupan publicaciones; falta su informe |
-| Avisos | 🟡 | Dentro de la app; falta correo o móvil |
+| Avisos | ✅ | En la app y, con `ALERT_URL`, en el móvil |
+| Panel con todos los artistas y comprobación de cada conexión | ✅ | |
+| Copias cifradas, recuperación y vigilancia | ✅ | Recuperación probada; [plan de despliegue](DESPLIEGUE.md) |
 
 ## Decisiones
 

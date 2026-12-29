@@ -92,7 +92,7 @@ const pages = {
       <form class="card" data-submit="pilot" data-id="${a.id}"><p>Escribe y graba la canción, crea la portada, monta el videoclip, saca los clips, prepara las publicaciones, publica y mira los resultados.</p>
         <label>De qué va (opcional)<textarea name="brief" placeholder="Si lo dejas vacío, sale de la ficha del artista">${c.brief ?? ''}</textarea></label>
         <div class="row"><label class="grow">Duración<select name="seconds">${[[60, '1 minuto'], [120, '2 minutos'], [150, '2 minutos y medio'], [180, '3 minutos']].map(([v, l]) => html`<option value="${v}" ${sel(v, c.seconds ?? 150)}>${l}</option>`)}</select></label>
-          <label class="grow">Escenas cantando a cámara<input type="number" name="sing" min="0" max="12" value="${c.sing ?? (S.status.video.lipsync ? 3 : 0)}"></label><label class="grow">Clips para redes<input type="number" name="shorts" min="0" max="12" value="${c.shorts ?? 6}"></label></div>
+          <label class="grow">Escenas cantando a cámara<input type="number" name="sing" min="0" max="12" value="${c.sing ?? (S.status.video.providers.some((x) => x.configured && x.models.some((m) => m.mode === 'lipsync' && m.usd)) ? 3 : 0)}"></label><label class="grow">Clips para redes<input type="number" name="shorts" min="0" max="12" value="${c.shorts ?? 6}"></label></div>
         <label>Quién decide<select name="review"><option value="1">Yo apruebo cada paso</option><option value="0" ${sel(c.review, false)}>Lo hace todo solo</option></select></label>
         <p class="small mute">Publicar va aparte: ahora este artista ${a.approval_mode === 'auto' ? 'publica solo' : 'te pide aprobación'}. Se cambia en <a href="#ficha?id=${a.id}">su ficha</a>.</p>
         <label class="check"><input type="checkbox" name="publish" ${c.publish === false ? '' : 'checked'}>Preparar las publicaciones en sus redes</label>
@@ -123,7 +123,7 @@ const pages = {
     const a = cur(), V = S.status.video; if (!a) return html`<h1>Animar mi foto</h1><p>Elige un artista arriba a la derecha.</p>`;
     if (a.status !== 'active') return html`<h1>Animar mi foto</h1><p>Primero <a href="#ficha?id=${a.id}">aprueba este artista</a>.</p>`;
     const [assets, songs, list] = await Promise.all([api(`artists/${a.id}/assets`), api(`artists/${a.id}/songs`), api(`productions?artistId=${a.id}`)]), photos = assets.filter((x) => x.mime === 'image/jpeg' && !x.derived_from && x.kind !== 'logo').slice(0, 24), audio = songs.filter((s) => s.audio_asset_id), mine = list.filter((x) => x.kind === 'photo');
-    const models = V.providers.filter((x) => x.configured).flatMap((x) => x.models.filter((m) => m.mode === 'lipsync' && !m.fromVideo).map((m) => ({ id: `${x.id}:${m.id}`, label: `${m.label}${m.usd ? ` · ${m.usd.toFixed(2).replace('.', ',')} $ por segundo` : ''}` })));
+    const models = V.providers.filter((x) => x.configured).flatMap((x) => x.models.filter((m) => m.mode === 'lipsync' && !m.fromVideo && m.usd).map((m) => ({ id: `${x.id}:${m.id}`, label: `${m.label}${m.usd ? ` · ${m.usd.toFixed(2).replace('.', ',')} $ por segundo` : ''}` })));
     if (mine.some((x) => x.status === 'running')) laterOn('#animar', render);
     return html`<h1>Animar mi foto</h1>
       <form class="card" data-submit="animate" data-id="${a.id}"><p>Pon una foto y una canción. ${a.name} la canta moviendo el cuerpo y los labios.</p>

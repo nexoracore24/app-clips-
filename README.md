@@ -5,7 +5,10 @@ Sello de artistas virtuales con su propio gestor de redes sociales. Los artistas
 - [Documento maestro](docs/DOCUMENTO_MAESTRO.md): qué se pidió, qué está hecho y qué falta.
 - [Identidad visual](docs/IDENTIDAD_VISUAL.md): rostro fijo de cada artista, generación de imágenes y proveedores.
 - [Videoclips](docs/VIDEOCLIPS.md): canto sincronizado, guion, tomas y montaje.
+- [Música y piloto automático](docs/MUSICA_Y_PILOTO.md): canciones, animar una foto y producción sola.
 - [Redes sociales](docs/REDES_SOCIALES.md): cómo dar de alta cada red y qué limita.
+- [Despliegue](docs/DESPLIEGUE.md): servidor, costes, claves, seguridad, copias y vigilancia.
+- [Auditoría](docs/AUDITORIA.md): estado comprobado antes de esta fase.
 
 ## Ponerlo en marcha
 
@@ -16,7 +19,7 @@ cp .env.example .env   # rellena lo obligatorio
 docker compose up -d --build
 ```
 
-Haz copia de seguridad de los volúmenes `db` y `media` y, en otro sitio, de `ENCRYPTION_KEY`.
+La copia nocturna ya va incluida. Guarda fuera del servidor `ENCRYPTION_KEY` y `BACKUP_PASSPHRASE`, y sigue [el plan de despliegue](docs/DESPLIEGUE.md).
 
 ## Desarrollo
 
@@ -40,7 +43,10 @@ npm run typecheck
 | `src/social` | Un conector por red, cuentas y tokens, publicación, analítica |
 | `src/visual` | Identidad visual, generadores de imagen, verificación del rostro, formatos |
 | `src/video` | Análisis de la canción, voz y letra, guion, tomas, medida de labios y montaje |
+| `src/music` | Letras, grabación, versiones y discografía |
+| `src/autopilot` | Producciones de principio a fin, presupuesto y repetición |
 | `src/artists` | Ficha de identidad e IA |
+| `ops` | Copia y recuperación |
 | `src/api`, `public` | API e interfaz web |
 
-Para añadir una red se escribe un `Connector` (`src/social/types.ts`) y se registra en `src/social/registry.ts`. Para añadir un generador de imágenes, un `ImageProvider` en `src/visual/providers`; de vídeo, un `VideoProvider` en `src/video/providers`.
+Para añadir una red se escribe un `Connector` (`src/social/types.ts`) y se registra en `src/social/registry.ts`. Para añadir un generador de imágenes, un `ImageProvider` en `src/visual/providers`; de vídeo, un `VideoProvider` en `src/video/providers`; de música, un `MusicProvider` en `src/music/providers`.
