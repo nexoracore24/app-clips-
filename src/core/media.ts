@@ -15,8 +15,13 @@ const run = promisify(execFile);
 export interface Asset {
   id: string; artist_id: string; kind: string; title: string; file: string; mime: string; bytes: number;
   width: number | null; height: number | null; duration_ms: number | null; poster: string | null; ai_generated: boolean;
+  review: 'pending' | 'approved' | 'rejected'; shot: string | null; format: string | null; tags: string[]; face: any; video_ready: boolean; generation_id: string | null;
 }
 
+export interface IngestOptions {
+  artistId: string; kind?: string; title: string; aiGenerated: boolean; derivedFrom?: string;
+  review?: 'pending' | 'approved'; shot?: string; format?: string; face?: unknown; videoReady?: boolean; generationId?: string;
+}
 export const mediaPath = (file: string) => path.join(config.mediaDir, path.basename(file));
 
 /** El tipo se decide leyendo el archivo, no por la extensión ni por lo que diga el navegador. */
@@ -35,7 +40,7 @@ async function probe(file: string) {
   } catch { return null; }
 }
 
-export async function ingest(stream: Readable, o: { artistId: string; kind?: string; title: string; aiGenerated: boolean; derivedFrom?: string }): Promise<Asset> {
+export async function ingest(stream: Readable, o: IngestOptions): Promise<Asset> {
   await fsp.mkdir(config.mediaDir, { recursive: true });
   const base = randomUUID();
   const tmp = mediaPath(`${base}.upload`);
@@ -46,7 +51,7 @@ export async function ingest(stream: Readable, o: { artistId: string; kind?: str
   } finally { await fsp.rm(tmp, { force: true }); }
 }
 
-async function register(tmp: string, base: string, o: { artistId: string; kind?: string; title: string; aiGenerated: boolean; derivedFrom?: string }): Promise<Asset> {
+async function register(tmp: string, base: string, o: IngestOptions): Promise<Asset> {
   const p = await probe(tmp);
   if (!p?.type) throw new UserError('El archivo no es una imagen, un vídeo o un audio válido');
   let file: string, mime: string, poster: string | null = null;
@@ -69,12 +74,13 @@ async function register(tmp: string, base: string, o: { artistId: string; kind?:
     else await run('ffmpeg', ['-v', 'error', '-y', '-i', tmp, '-vn', '-c:a', 'aac', '-b:a', '256k', mediaPath(file)]);
   }
   const { size } = await fsp.stat(mediaPath(file));
-  const allowed = p.type === 'image' ? ['photo', 'reference', 'logo', 'cover'] : [p.type];
+  const allowed = p.type === 'image' ? ['photo', 'reference', 'logo', 'cover', 'promo', 'scene'] : [p.type];
   const kind = o.kind && allowed.includes(o.kind) ? o.kind : allowed[0];
   return (await one<Asset>(
-    `INSERT INTO assets(artist_id,kind,title,file,mime,bytes,width,height,duration_ms,poster,ai_generated,derived_from)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-    [o.artistId, kind, o.title, file, mime, size, p.width, p.height, p.duration_ms, poster, o.aiGenerated, o.derivedFrom ?? null]))!;
+    `INSERT INTO assets(artist_id,kind,title,file,mime,bytes,width,height,duration_ms,poster,ai_generated,derived_from,review,shot,format,face,video_ready,generation_id)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+    [o.artistId, kind, o.title, file, mime, size, p.width, p.height, p.duration_ms, poster, o.aiGenerated, o.derivedFrom ?? null,
+      o.review ?? 'approved', o.shot ?? null, o.format ?? null, o.face ? JSON.stringify(o.face) : null, o.videoReady ?? false, o.generationId ?? null]))!;
 }
 
 /** Versión 9:16 (1080x1920): el vídeo completo centrado sobre su propio fondo desenfocado, sin recortar. */
@@ -90,6 +96,21 @@ export async function makeVertical(assetId: string): Promise<Asset> {
       '[b]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v]',
       '-map', '[v]', '-map', '0:a?', '-c:v', 'libx264', '-crf', '19', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'copy', tmp], { timeout: 60 * 60_000 });
     return await register(tmp, base, { artistId: a.artist_id, title: `${a.title} (vertical 9:16)`, aiGenerated: a.ai_generated, derivedFrom: a.id });
+  } finally { await fsp.rm(tmp, { force: true }); }
+}
+
+/** Copia reducida en JPEG para enviarla como referencia a un proveedor. */
+export async function referenceImage(a: Asset, max = 1536): Promise<{ data: Buffer; mime: string }> {
+  const { stdout } = await run('ffmpeg', ['-v', 'error', '-i', mediaPath(a.file), '-vf', `scale='min(${max},iw)':'min(${max},ih)':force_original_aspect_ratio=decrease`, '-frames:v', '1', '-q:v', '2', '-f', 'mjpeg', '-'], { encoding: 'buffer', maxBuffer: 40 * 1024 * 1024 });
+  return { data: stdout, mime: 'image/jpeg' };
+}
+
+/** Recorte a medidas exactas (en píxeles del original) y escalado. */
+export async function cropImage(a: Asset, c: { x: number; y: number; w: number; h: number }, out: { w: number; h: number }, o: IngestOptions): Promise<Asset> {
+  const base = randomUUID(), tmp = mediaPath(`${base}.work.png`);
+  try {
+    await run('ffmpeg', ['-v', 'error', '-y', '-i', mediaPath(a.file), '-vf', `crop=${c.w}:${c.h}:${c.x}:${c.y},scale=${out.w}:${out.h}:flags=lanczos,setsar=1`, '-frames:v', '1', tmp]);
+    return await register(tmp, base, o);
   } finally { await fsp.rm(tmp, { force: true }); }
 }
 

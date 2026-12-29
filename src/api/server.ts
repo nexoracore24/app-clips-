@@ -17,6 +17,9 @@ import { compare, followerHistory, postResults } from '../social/analytics.ts';
 import { cancel, createPost, editTarget, resolveUncertain, schedule } from '../social/posts.ts';
 import { connector, connectors } from '../social/registry.ts';
 import { creatorInfo } from '../social/tiktok.ts';
+import { imagesConfigured } from '../visual/providers/registry.ts';
+import { visualRoutes, visualStatus } from '../visual/routes.ts';
+import { createCollection } from '../visual/studio.ts';
 
 const id = z.uuid();
 const Params = z.object({ id });
@@ -52,7 +55,7 @@ export async function buildServer(): Promise<FastifyInstance> {
     if (e instanceof z.ZodError) return reply.code(400).send({ error: `Datos no válidos: ${e.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}` });
     if (e instanceof UserError) return reply.code(e.status).send({ error: e.message });
     if (e instanceof PlatformError) return reply.code(e.kind === 'transient' || e.kind === 'rate_limited' ? 503 : 422).send({ error: [e.message, e.hint].filter(Boolean).join(' ') });
-    if (e.code === '23503') return reply.code(409).send({ error: 'No se puede borrar: se está usando en una publicación.' });
+    if (e.code === '23503') return reply.code(409).send({ error: 'No se puede borrar: se está usando en una publicación o en la identidad visual.' });
     if (e.code === '23505') return reply.code(409).send({ error: 'Ya existe.' });
     if (e.statusCode && e.statusCode < 500) return reply.code(e.statusCode).send({ error: e.message });
     console.error('[api]', e);
@@ -93,7 +96,7 @@ export async function buildServer(): Promise<FastifyInstance> {
 
   // ---- Resumen
   app.get('/api/status', async () => ({
-    ai: aiConfigured(), publicUrl: config.publicUrl, https: config.publicUrl.startsWith('https://'),
+    ai: aiConfigured(), images: visualStatus(), publicUrl: config.publicUrl, https: config.publicUrl.startsWith('https://'),
     platforms: Object.values(connectors).map((k) => ({ platform: k.platform, label: k.label, configured: k.configured(), env: k.env, redirectUri: redirectUri(k.platform),
       formats: k.formats, captionMax: k.captionMax, titleMax: k.titleMax, hashtagMax: k.hashtagMax, limitations: k.limitations })),
     unread: (await one('SELECT count(*)::int AS n FROM notifications WHERE read_at IS NULL')).n,
@@ -104,7 +107,9 @@ export async function buildServer(): Promise<FastifyInstance> {
   app.get('/api/jobs', () => rows('SELECT id,type,status,run_at,attempts,max_attempts,last_error,updated_at FROM jobs ORDER BY updated_at DESC LIMIT 100'));
 
   // ---- Artistas (manuales y de IA comparten todo lo demás)
-  app.get('/api/artists', () => rows(`SELECT a.*, (SELECT id FROM assets WHERE artist_id=a.id AND kind IN ('photo','reference') ORDER BY kind, created_at LIMIT 1) AS photo_id,
+  app.get('/api/artists', () => rows(`SELECT a.*, coalesce((SELECT r.asset_id FROM identity_refs r JOIN visual_identities v ON v.id=r.identity_id WHERE v.artist_id=a.id AND v.is_active AND r.role='face_front' LIMIT 1),
+        (SELECT id FROM assets WHERE artist_id=a.id AND kind IN ('photo','reference') AND review='approved' ORDER BY kind, created_at LIMIT 1)) AS photo_id,
+      (SELECT count(*) FROM image_generations WHERE artist_id=a.id AND status='review')::int AS images_to_review,
       (SELECT count(*) FROM social_accounts WHERE artist_id=a.id AND status='connected')::int AS accounts,
       (SELECT count(*) FROM songs WHERE artist_id=a.id)::int AS songs
     FROM artists a WHERE status<>'archived' ORDER BY created_at`));
@@ -113,27 +118,31 @@ export async function buildServer(): Promise<FastifyInstance> {
     return one(`INSERT INTO artists(origin,name,identity,timezone) VALUES('manual',$1,$2,$3) RETURNING *`, [b.name, b.identity, b.timezone]);
   });
   app.post('/api/artists/invent', async (req) => {
-    const b = z.object({ brief: z.string().max(4000).default(''), timezone: tz.default('UTC') }).parse(req.body);
-    return inventArtist(b.brief, b.timezone);
+    const b = z.object({ brief: z.string().max(4000).default(''), timezone: tz.default('UTC'), faces: z.number().int().min(0).max(4).default(0) }).parse(req.body);
+    const a = await inventArtist(b.brief, b.timezone);
+    // Si las imágenes fallan, el artista ya existe y se le pueden crear después.
+    if (b.faces && imagesConfigured()) try { await createCollection({ artistId: a.id, shots: [{ shot: 'casting', count: b.faces }], name: 'Propuestas de rostro' }, 'ai'); }
+      catch (e) { if (!(e instanceof UserError)) throw e; a.warning = e.message; }
+    return a;
   });
   app.patch('/api/artists/:id', async (req) => {
     const p = Params.parse(req.params);
     const b = z.object({ name: z.string().trim().min(1).max(120).optional(), identity: IdentityInput.optional(), timezone: tz.optional(), approval_mode: z.enum(['manual', 'auto']).optional(),
-      status: z.enum(['active', 'archived']).optional(), playbook: z.array(z.string().max(1000)).max(15).optional() }).parse(req.body);
+      status: z.enum(['active', 'archived']).optional(), playbook: z.array(z.string().max(1000)).max(15).optional(), image_model: z.string().max(100).regex(/^[\w.-]+(:[\w.-]+)?$/).nullish() }).parse(req.body);
     return tx(async (c) => {
       const a = await one('SELECT * FROM artists WHERE id=$1 FOR UPDATE', [p.id], c);
       if (!a) throw new UserError('Artista no encontrado', 404);
       if (b.name || b.identity) await c.query('INSERT INTO artist_revisions(artist_id,name,identity) VALUES($1,$2,$3)', [a.id, a.name, a.identity]);
       if (b.status === 'archived') await c.query(`UPDATE post_targets SET status='canceled', updated_at=now() WHERE status IN ('scheduled','pending_approval') AND post_id IN (SELECT id FROM posts WHERE artist_id=$1)`, [a.id]);
       return one(`UPDATE artists SET name=coalesce($2,name), identity=identity||coalesce($3,'{}'::jsonb), timezone=coalesce($4,timezone), approval_mode=coalesce($5,approval_mode),
-        status=coalesce($6,status), playbook=coalesce($7,playbook), updated_at=now() WHERE id=$1 RETURNING *`,
-        [a.id, b.name ?? null, b.identity ?? null, b.timezone ?? null, b.approval_mode ?? null, b.status ?? null, b.playbook ? JSON.stringify(b.playbook) : null], c);
+        status=coalesce($6,status), playbook=coalesce($7,playbook), image_model=CASE WHEN $8 THEN $9 ELSE image_model END, updated_at=now() WHERE id=$1 RETURNING *`,
+        [a.id, b.name ?? null, b.identity ?? null, b.timezone ?? null, b.approval_mode ?? null, b.status ?? null, b.playbook ? JSON.stringify(b.playbook) : null, b.image_model !== undefined, b.image_model ?? null], c);
     });
   });
   app.get('/api/artists/:id/revisions', (req) => rows('SELECT id,name,identity,created_at FROM artist_revisions WHERE artist_id=$1 ORDER BY id DESC LIMIT 50', [Params.parse(req.params).id]));
 
   // ---- Medios, canciones y campañas
-  app.get('/api/artists/:id/assets', (req) => rows('SELECT id,kind,title,mime,bytes,width,height,duration_ms,ai_generated,derived_from,created_at FROM assets WHERE artist_id=$1 ORDER BY created_at DESC', [Params.parse(req.params).id]));
+  app.get('/api/artists/:id/assets', (req) => rows(`SELECT id,kind,title,mime,bytes,width,height,duration_ms,ai_generated,derived_from,shot,format,tags,video_ready,created_at FROM assets WHERE artist_id=$1 AND review='approved' ORDER BY created_at DESC`, [Params.parse(req.params).id]));
   app.post('/api/artists/:id/assets', async (req) => {
     const p = Params.parse(req.params), q = z.object({ kind: z.string().optional(), ai: z.enum(['1', '0']).default('1') }).parse(req.query);
     if (!(await one('SELECT 1 FROM artists WHERE id=$1', [p.id]))) throw new UserError('Artista no encontrado', 404);
@@ -173,6 +182,8 @@ export async function buildServer(): Promise<FastifyInstance> {
     });
     app.delete(`/api/${name}/:id`, async (req) => { await db().query(`DELETE FROM ${name} WHERE id=$1`, [Params.parse(req.params).id]); return { ok: true }; });
   }
+
+  visualRoutes(app);
 
   // ---- Cuentas
   app.get('/api/accounts', (req) => listAccounts(z.object({ artistId: id.optional() }).parse(req.query).artistId));

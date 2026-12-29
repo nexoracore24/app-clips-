@@ -1,6 +1,6 @@
 # Documento maestro
 
-Recoge la actualización «Artistas y sistema propio de redes sociales». Las especificaciones anteriores no estaban en el repositorio y no se han dado por supuestas.
+Recoge las actualizaciones «Artistas y sistema propio de redes sociales» e «Identidad visual y generación de imágenes» ([detalle](IDENTIDAD_VISUAL.md)). Las especificaciones anteriores no estaban en el repositorio y no se han dado por supuestas.
 
 ## Reglas
 
@@ -9,6 +9,8 @@ Recoge la actualización «Artistas y sistema propio de redes sociales». Las es
 3. Solo APIs oficiales. Si una red no permite algo, se dice y se ofrece la alternativa autorizada.
 4. Nada simulado: ni publicaciones ni estadísticas. Un dato que la red no da se muestra como «—».
 5. Ninguna acción externa de la IA se salta el modo de aprobación del artista.
+6. Un artista no cambia de rostro: sin identidad fijada no se generan imágenes suyas, y solo se publica lo aprobado.
+7. El generador de imágenes se puede cambiar sin tocar el resto.
 
 ## Estado
 
@@ -18,7 +20,16 @@ Recoge la actualización «Artistas y sistema propio de redes sociales». Las es
 |---|---|---|
 | Artista propio: ficha, fotos, referencias, voz, vestuario, canciones, portadas, vídeos | ✅ | Los cambios de identidad guardan la versión anterior |
 | Artista inventado por la IA: nombre, historia, personalidad, sonido, descripción visual | ✅ | Nace como propuesta y se aprueba |
-| Generar rostros, fotos, logotipos y portadas | ⬜ | La ficha ya guarda la descripción visual fija que usará el generador |
+| Identidad visual: referencias por ángulo, rasgos fijos y versiones | ✅ | |
+| Rostro coherente entre imágenes | 🟡 | Se refuerza, se mide y se repite si falla; ningún generador lo garantiza al 100 % |
+| Cuerpo, cabello y vestuario coherentes | 🟡 | Van en cada petición; su comprobación es visual |
+| Fotografías, portadas, promoción y escenarios, sueltos o en colección | 🟡 | Falta probar los conectores con una clave real |
+| Material para Instagram, TikTok, YouTube y Facebook | ✅ | Recorte automático al aprobar |
+| Rostro automático para artistas de la IA | ✅ | Tres propuestas; eliges una |
+| Aprobar, rechazar y regenerar imágenes | ✅ | Siempre decide una persona, también en modo automático |
+| Biblioteca visual permanente | ✅ | Con petición, generador y versión de identidad de cada imagen |
+| Imágenes preparadas para videoclips | ✅ | `video-kit` |
+| Generar logotipos | ⬜ | Se pueden subir |
 | Generar música y voz | ⬜ | |
 | Generar videoclips, animación y edición | 🟡 | Solo adaptación a vertical 9:16 |
 | Crear los perfiles en las redes | 🟡 | Ninguna API oficial permite abrir cuentas: se crean a mano y se conectan |
@@ -43,6 +54,6 @@ Recoge la actualización «Artistas y sistema propio de redes sociales». Las es
 ## Siguiente fase propuesta
 
 1. Conectar cuentas reales y hacer la primera publicación en cada red.
-2. Imagen de los artistas (rostro consistente, portadas, logotipos).
+2. Conectar un generador de imágenes y fijar la identidad de los artistas actuales.
 3. Música y voz.
-4. Videoclips y edición de clips a partir de la canción.
+4. Motor de videoclips a partir del `video-kit`, y edición de clips a partir de la canción.

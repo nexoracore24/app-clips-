@@ -13,7 +13,7 @@ const stop = new AbortController();
 const running: Promise<unknown>[] = [];
 const app = role === 'worker' ? null : await buildServer();
 if (app) { await app.listen({ port: config.port, host: '0.0.0.0' }); console.log(`AI MUSIC EMPIRE en ${config.publicUrl}`); }
-if (role !== 'web') { running.push(runScheduler(stop.signal), runWorker(handlers, config.workerConcurrency, stop.signal)); console.log('Planificador y workers en marcha'); }
+if (role !== 'web') { running.push(runScheduler(stop.signal), runWorker(handlers, { light: config.workerConcurrency, heavy: config.heavyConcurrency }, stop.signal)); console.log('Planificador y workers en marcha'); }
 
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, async () => {
   stop.abort();

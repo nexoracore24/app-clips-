@@ -55,7 +55,7 @@ const pages = {
         <label>Nombre<input name="name" required maxlength="120"></label><label>Género musical<input name="genre"></label><button class="p">Crear artista</button></form>
       <form class="card" data-submit="invent"><h3>Que lo invente la IA</h3><p class="mute small">Nombre, historia, sonido e imagen. Tú lo apruebas antes de que haga nada.</p>
         <label>Indicaciones (opcional)<textarea name="brief" placeholder="Ej.: cantante de cumbia electrónica, misteriosa, en español"></textarea></label>
-        <button class="p" ${S.status.ai ? '' : 'disabled'}>Inventar artista</button>${!S.status.ai && html`<p class="small mute">Requiere ANTHROPIC_API_KEY.</p>`}</form>
+        ${S.status.images.configured && html`<label class="check"><input type="checkbox" name="faces" checked>Proponer también 3 rostros (3 imágenes de pago)</label>`}<button class="p" ${S.status.ai ? '' : 'disabled'}>Inventar artista</button>${!S.status.ai && html`<p class="small mute">Requiere ANTHROPIC_API_KEY.</p>`}</form>
     </div><h2>Tu catálogo</h2><div class="grid">${S.artists.map(artistCard)}</div>${!S.artists.length && html`<p class="mute">Todavía no hay artistas.</p>`}`],
   ficha: [null, async (p) => {
     const a = S.artists.find((x) => x.id === p.get('id'));
@@ -71,8 +71,8 @@ const pages = {
         <label>Cuando la IA prepara publicaciones<select name="approval_mode"><option value="manual">Me pide aprobación</option><option value="auto" ${a.approval_mode === 'auto' ? 'selected' : ''}>Las programa sola</option></select></label>
         ${a.playbook.length > 0 && html`<label>Aprendizajes que aplica al escribir (uno por línea)<textarea name="playbook">${a.playbook.join('\n')}</textarea></label>`}
         <button class="p">Guardar</button><p class="mute small">Cada cambio conserva la versión anterior.</p></form>
-      <h2>Fotos, vídeos y audio</h2><form class="card" data-submit="upload" data-id="${a.id}"><div class="row">
-        <input type="file" name="file" accept="image/*,video/*,audio/*" multiple required aria-label="Archivos"><select name="kind" style="width:auto" aria-label="Tipo de imagen"><option value="photo">Foto</option><option value="reference">Referencia visual</option><option value="cover">Portada</option><option value="logo">Logotipo</option></select><button class="p">Subir</button></div>
+      <h2>Fotos, vídeos y audio</h2><p><a href="#imagen" data-act="goVisual" data-id="${a.id}">Fijar su identidad visual y generar imágenes</a></p><form class="card" data-submit="upload" data-id="${a.id}"><div class="row">
+        <input type="file" name="file" accept="image/*,video/*,audio/*" multiple required aria-label="Archivos"><select name="kind" style="width:auto" aria-label="Tipo de imagen"><option value="photo">Foto</option><option value="reference">Referencia visual</option><option value="cover">Portada</option><option value="promo">Promoción</option><option value="scene">Escenario</option><option value="logo">Logotipo</option></select><button class="p">Subir</button></div>
         <label class="check"><input type="checkbox" name="ai" checked>Hecho con IA</label></form>
       <div class="assets">${assets.map((x) => html`<figure>${thumb(x)}<figcaption>${x.title}<br><span class="mute">${[x.width && `${x.width}×${x.height}`, x.duration_ms && `${Math.round(x.duration_ms / 1000)} s`].filter(Boolean).join(' · ')}</span><br>
         ${x.kind === 'video' && x.width > x.height && html`<button class="link" data-act="vertical" data-id="${x.id}">Crear versión vertical</button><br>`}<button class="link" data-act="del" data-path="assets/${x.id}" data-ask="¿Borrar este archivo?">Borrar</button></figcaption></figure>`)}</div>
@@ -80,6 +80,41 @@ const pages = {
         <label>De qué habla<input name="notes"></label><button>Añadir canción</button></form>${songs.map((s) => html`<div class="card row"><b class="grow">${s.title}</b><button class="link" data-act="del" data-path="songs/${s.id}" data-ask="¿Borrar esta canción?">Borrar</button></div>`)}
       <h2>Campañas</h2><form class="card" data-submit="add" data-path="artists/${a.id}/campaigns"><label>Nombre<input name="name" required></label><label>Objetivo<input name="goal"></label><div class="row"><label class="grow">Desde<input type="date" name="starts_on"></label><label class="grow">Hasta<input type="date" name="ends_on"></label></div><button>Añadir campaña</button></form>${campaigns.map((s) => html`<div class="card row"><div class="grow"><b>${s.name}</b><p class="mute small">${s.goal} ${s.starts_on ?? ''} ${s.ends_on ? `→ ${s.ends_on}` : ''}</p></div><button class="link" data-act="del" data-path="campaigns/${s.id}" data-ask="¿Borrar esta campaña?">Borrar</button></div>`)}
       ${a.status === 'active' && html`<h2>Archivar</h2><button data-act="artistStatus" data-id="${a.id}" data-v="archived" data-ask="Se cancelará todo lo programado de ${a.name}. ¿Archivar?">Archivar artista</button>`}`;
+  }],
+  imagen: ['Imagen', async () => {
+    const a = cur(), V = S.status.images;
+    if (!a) return html`<h1>Imagen</h1><p>Elige un artista arriba a la derecha.</p>`;
+    const [v, songs] = await Promise.all([api(`artists/${a.id}/visual`), api(`artists/${a.id}/songs`)]); S.visual = v; watchVisual();
+    const pics = v.library.filter((x) => x.review === 'approved' && !x.derived_from), id = v.identity;
+    const models = V.providers.filter((x) => x.configured).flatMap((x) => x.models.map((m) => html`<option value="${x.id}:${m.id}" ${v.imageModel === `${x.id}:${m.id}` ? 'selected' : ''}>${x.label} · ${m.label}</option>`));
+    return html`<h1>Imagen de ${a.name}</h1>
+      ${!V.configured && html`<div class="note"><b>Falta conectar un generador de imágenes</b><p>Basta con uno: ${V.providers.map((x) => `${x.label} (${x.env})`).join(', ')}. Mientras tanto puedes fijar la identidad y ordenar la biblioteca.</p></div>`}
+      <div id="v-review">${visualReview()}</div>
+      <h2>1. Identidad</h2>
+      <div class="card">${id ? html`<div class="row"><h3 class="grow">Versión ${id.version}</h3><span class="tag ok">Fijada</span></div><p class="small mute">Estas fotos y rasgos acompañan a cada imagen que se genera.</p>
+          <div class="assets">${id.refs.map((r) => html`<figure>${thumb({ id: r.asset_id, title: roleName(r.role) })}<figcaption>${roleName(r.role)}</figcaption></figure>`)}</div>` : html`<p>Todavía no está fijada. Sin ella, cada imagen saldría con un rostro distinto.</p>`}
+        ${a.origin === 'ai' && !id && html`<div class="row"><button class="p" data-act="casting" ${V.configured ? '' : 'disabled'}>Proponer 3 rostros con IA</button></div>`}
+        <form class="row" data-submit="refUpload" data-id="${a.id}" style="margin-top:14px"><input type="file" name="file" accept="image/*" multiple required aria-label="Fotos de referencia"><button>Subir fotos</button></form>
+        <details ${id || !pics.length ? '' : 'open'}><summary>${id ? 'Cambiar la identidad' : 'Fijar la identidad con tus fotos'}</summary>${pics.length ? html`<form id="identity" data-submit="identity" data-id="${a.id}">
+          <p class="small mute">Marca para qué sirve cada foto. El rostro de frente es obligatorio; más ángulos dan más parecido. Mejor nítidas, sin gafas de sol y con una sola persona.</p>
+          <div class="assets">${pics.map((x) => html`<figure>${thumb(x)}<select name="role:${x.id}" aria-label="Papel de ${x.title}"><option value="">No usar</option>${V.roles.map((r) => html`<option value="${r.id}" ${id?.refs.some((y) => y.asset_id === x.id && y.role === r.id) ? 'selected' : ''}>${r.label}</option>`)}</select></figure>`)}</div>
+          <button type="button" data-act="describe" ${S.status.ai ? '' : 'disabled'}>Describir los rasgos con IA</button>
+          ${TRAITS.map(([k, l]) => html`<label>${l}<textarea name="${k}" style="min-height:60px">${(id?.traits ?? v.suggested)[k]}</textarea></label>`)}
+          <label class="check"><input type="checkbox" name="rights" required>Es una persona adulta y tengo derecho a usar su imagen, o es un personaje ficticio.</label>
+          <button class="p">Fijar identidad</button></form>` : html`<p class="small">Sube primero al menos una foto del rostro de frente.</p>`}</details>
+        ${v.versions.length > 1 && html`<details><summary>Versiones anteriores</summary>${v.versions.filter((x) => !x.is_active).map((x) => html`<div class="row"><span class="grow small">Versión ${x.version} · ${date(x.created_at)} ${x.note && `· ${x.note}`}</span><button class="link" data-act="identityVersion" data-id="${a.id}" data-v="${x.version}">Volver a esta</button></div>`)}</details>`}</div>
+      <h2>2. Crear</h2><form class="card" id="studio" data-submit="generate" data-id="${a.id}">
+        <label>Qué quieres<select name="what" data-change="studio"><optgroup label="Colecciones">${V.templates.map((t) => html`<option value="t:${t.id}">${t.label} (${t.shots.length} imágenes)</option>`)}</optgroup><optgroup label="Una imagen">${V.shots.filter((s) => s.id !== 'casting').map((s) => html`<option value="s:${s.id}">${s.label} · ${s.aspect}</option>`)}</optgroup></select></label>
+        <p class="small mute" id="what-help"></p>
+        <label>Qué se ve<textarea name="brief" placeholder="Ej.: azotea de madrugada, ciudad al fondo, lluvia fina"></textarea></label>
+        <label>Vestuario (vacío: el suyo)<input name="outfit"></label>
+        <div class="row"><label class="grow">Texto en portadas y promoción<input name="title" maxlength="120" placeholder="Vacío: sin texto"></label><label class="grow">Canción<select name="songId"><option value="">Ninguna</option>${songs.map((s) => html`<option value="${s.id}">${s.title}</option>`)}</select></label></div>
+        <details><summary>Partir de una imagen de su biblioteca</summary><label>Qué aprovechar de ella<select name="baseUse"><option value="vary">Todo: hacer variaciones</option><option value="scene">Solo el lugar y la luz</option><option value="outfit">Solo la ropa</option></select></label>
+          <div class="assets"><figure><label><div class="thumb small">Ninguna</div><input type="radio" name="base" value="" checked> <span class="small">Ninguna</span></label></figure>${pics.map((x) => html`<figure><label>${thumb(x)}<input type="radio" name="base" value="${x.id}"> <span class="small">${x.title}</span></label></figure>`)}</div></details>
+        <details><summary>Calidad y generador</summary><div class="row"><label class="grow">Resolución<select name="resolution"><option value="">Recomendada</option><option>1K</option><option>2K</option><option>4K</option></select></label><label class="grow">Generador<select name="model"><option value="">El habitual${V.current && !v.imageModel ? ` (${V.current})` : ''}</option>${models}</select></label></div>
+          <label class="check"><input type="checkbox" name="keepModel">Usar siempre este generador con ${a.name}</label></details>
+        <div class="row" style="margin-top:12px"><label class="row" id="count-box" style="margin:0" hidden>Cuántas<input type="number" name="count" value="1" min="1" max="${V.maxBatch}" data-change="studio" style="width:80px"></label><button class="p" id="studio-go" ${V.configured ? '' : 'disabled'}>Generar</button><span class="small mute">Cada imagen la cobra el proveedor. Si el rostro no coincide se repite ${V.retries === 1 ? 'una vez' : `hasta ${V.retries} veces`}, y esa repetición también cuenta.</span></div></form>
+      <h2>3. Biblioteca</h2><div id="v-library">${visualLibrary()}</div>`;
   }],
   publicar: ['Publicar', async () => {
     const a = cur();
@@ -138,11 +173,11 @@ const pages = {
       <div class="grid">${S.status.platforms.map((k) => html`<div class="card"><h3>${k.label}</h3>${k.configured ? html`<button class="p" data-act="connect" data-p="${k.platform}" ${S.artist ? '' : 'disabled'}>Conectar ${k.label}</button>` : html`<p class="small">Sin configurar. Define <code>${k.env.join(' y ')}</code> y registra esta dirección de retorno:</p><p class="small"><code style="overflow-wrap:anywhere">${k.redirectUri}</code></p>`}
         <details><summary>Qué no permite y alternativas</summary>${k.limitations.map((l) => html`<p class="small"><b>${l.limit}</b><br>${l.alternative}</p>`)}</details></div>`)}</div>`;
   }],
-  motor: ['Motor', async () => { const jobs = await api('jobs'); const n = { publish: 'Publicar', metrics: 'Estadísticas', account_sync: 'Seguidores', plan: 'Plan con IA', recommend: 'Recomendaciones', vertical: 'Versión vertical' }, st = { queued: 'En cola', running: 'En marcha', done: 'Hecho', dead: 'Fallido' };
+  motor: ['Motor', async () => { const jobs = await api('jobs'); const n = { publish: 'Publicar', metrics: 'Estadísticas', account_sync: 'Seguidores', plan: 'Plan con IA', recommend: 'Recomendaciones', image: 'Imagen', image_exports: 'Formatos de imagen', vertical: 'Versión vertical' }, st = { queued: 'En cola', running: 'En marcha', done: 'Hecho', dead: 'Fallido' };
     return html`<h1>Motor</h1><p class="mute">Últimos trabajos de la cola.</p><div class="card scroll"><table><thead><tr><th>Trabajo</th><th>Estado</th><th>Próximo o último</th><th class="n">Intentos</th><th>Último error</th></tr></thead><tbody>${jobs.map((j) => html`<tr><td>${n[j.type] ?? j.type}</td><td>${st[j.status]}</td><td>${date(j.status === 'queued' ? j.run_at : j.updated_at)}</td><td class="n">${j.attempts}/${j.max_attempts}</td><td class="small">${j.last_error}</td></tr>`)}</tbody></table></div><button data-act="logout">Cerrar sesión</button>`; }],
 };
 
-const artistCard = (a) => html`<div class="card row top">${a.photo_id ? html`<img class="thumb" src="/api/assets/${a.photo_id}/thumb" alt="">` : html`<div class="thumb">${a.name[0]}</div>`}<div class="grow"><h3><a href="#ficha?id=${a.id}">${a.name}</a></h3><p class="small mute">${a.identity.genre || 'Sin género'} · ${a.accounts} cuentas · ${a.songs} canciones</p><div class="row"><span class="tag">${a.origin === 'ai' ? 'IA' : 'Tuyo'}</span>${a.status === 'proposed' && html`<span class="tag warn">Por aprobar</span>`}${a.approval_mode === 'auto' && html`<span class="tag">Automático</span>`}</div></div></div>`;
+const artistCard = (a) => html`<div class="card row top">${a.photo_id ? html`<img class="thumb" src="/api/assets/${a.photo_id}/thumb" alt="">` : html`<div class="thumb">${a.name[0]}</div>`}<div class="grow"><h3><a href="#ficha?id=${a.id}">${a.name}</a></h3><p class="small mute">${a.identity.genre || 'Sin género'} · ${a.accounts} cuentas · ${a.songs} canciones</p><div class="row"><span class="tag">${a.origin === 'ai' ? 'IA' : 'Tuyo'}</span>${a.status === 'proposed' && html`<span class="tag warn">Por aprobar</span>`}${a.images_to_review > 0 && html`<span class="tag warn">${a.images_to_review} imágenes por revisar</span>`}${a.approval_mode === 'auto' && html`<span class="tag">Automático</span>`}</div></div></div>`;
 
 function targetCard(t) {
   const b = (act, l, p) => html`<button class="${p ? 'p' : ''}" data-act="target" data-id="${t.id}" data-v="${act}">${l}</button>`;
@@ -156,6 +191,50 @@ function targetCard(t) {
       ${t.external_url && html`<a href="${t.external_url}" target="_blank" rel="noopener">Ver en ${plat(t.platform).label}</a>`}</div>
     ${editable && html`<details><summary>Editar</summary><form data-submit="edit" data-id="${t.id}">${plat(t.platform).titleMax > 0 && html`<label>Título<input name="title" value="${t.title}"></label>`}<label>Texto<textarea name="caption">${t.caption}</textarea></label><label>Hashtags<input name="hashtags" value="${t.hashtags.join(' ')}"></label><label>Fecha y hora<input type="datetime-local" name="at" value="${t.scheduled_at ? localInput(t.scheduled_at) : ''}"></label><button>Guardar</button></form></details>`}
     <details data-events="${t.id}"><summary>Historial</summary><div class="small"></div></details></div>`;
+}
+
+// ---------- Imagen
+const TRAITS = [['face', 'Rostro'], ['hair', 'Cabello'], ['body', 'Cuerpo'], ['marks', 'Marcas: lunares, tatuajes, cicatrices'], ['wardrobe', 'Vestuario habitual'], ['style', 'Estilo de las imágenes'], ['avoid', 'Qué evitar']];
+const roleName = (r) => S.status.images.roles.find((x) => x.id === r)?.label ?? r;
+const shotName = (s) => S.status.images.shots.find((x) => x.id === s)?.label ?? s;
+const KIND = { photo: 'Fotos', cover: 'Portadas', promo: 'Promoción', scene: 'Escenarios y planos', reference: 'Referencias', logo: 'Logotipos' };
+const CHECK = { match: ['Mismo rostro', 'ok'], doubtful: ['Rostro dudoso', 'warn'], mismatch: ['Parece otra persona', 'err'], no_face: ['Rostro no visible', 'warn'], unavailable: ['Rostro sin comprobar', 'warn'] };
+function visualReview() {
+  const v = S.visual, open = v.generations.filter((g) => ['queued', 'generating'].includes(g.status)), todo = v.generations.filter((g) => g.status === 'review'), front = v.identity?.refs.find((r) => r.role === 'face_front')?.asset_id;
+  const newest = v.generations[0]?.collection_id, failed = v.generations.filter((g) => g.status === 'failed' && g.collection_id === newest && !v.generations.some((x) => x.parent_id === g.id));
+  if (!open.length && !todo.length && !failed.length) return html``;
+  const again = (g, l) => html`<form class="row" data-submit="regenerate" data-id="${g.id}"><input class="grow" name="feedback" placeholder="Qué cambiar (opcional)" aria-label="Qué cambiar" style="width:auto"><button>${l}</button></form>`;
+  return html`<h2>Por revisar</h2>${open.length > 0 && html`<div class="note" role="status">Generando ${open.length} ${open.length === 1 ? 'imagen' : 'imágenes'}. Puedes salir de esta página.${open.filter((g) => g.status === 'queued').map((g) => html` <button class="link" data-act="image" data-id="${g.id}" data-v="cancel">Cancelar «${shotName(g.shot)}»</button>`)}</div>`}
+    ${failed.map((g) => html`<div class="note err"><b>${shotName(g.shot)}</b><p>${g.error_message}</p>${again(g, 'Repetir')}</div>`)}
+    <div class="grid wide">${todo.map((g) => html`<div class="card"><a href="/api/assets/${g.asset_id}/file" target="_blank"><img class="shot" src="/api/assets/${g.asset_id}/file" alt="${shotName(g.shot)}" loading="lazy" style="aspect-ratio:${g.width}/${g.height}"></a>
+      <div class="row" style="margin-top:10px">${CHECK[g.identity_check] && front && html`<img class="thumb" style="width:48px;height:48px" src="/api/assets/${front}/thumb" alt="Rostro de referencia">`}<div class="grow"><b>${shotName(g.shot)}</b><p class="mute small">${g.collection}</p></div>${CHECK[g.identity_check] && html`<span class="tag ${CHECK[g.identity_check][1]}">${CHECK[g.identity_check][0]}</span>`}</div>
+      <div class="row">${g.shot === 'casting' ? html`<button class="p" data-act="face" data-id="${g.id}">Este es su rostro</button>` : html`<button class="p" data-act="image" data-id="${g.id}" data-v="approve">Aprobar</button>`}<button data-act="image" data-id="${g.id}" data-v="reject">Rechazar</button></div>${again(g, 'Regenerar')}</div>`)}</div>`;
+}
+function visualLibrary() {
+  const v = S.visual, f = S.libKind ?? '', all = v.library.filter((x) => x.review === 'approved'), masters = all.filter((x) => !x.derived_from || !all.some((y) => y.id === x.derived_from)), F = S.status.images.formats;
+  const list = f === 'video' ? masters.filter((x) => x.video_ready) : f === 'rejected' ? v.library.filter((x) => x.review === 'rejected' && !x.derived_from) : masters.filter((x) => !f || x.kind === f);
+  const kinds = Object.entries(KIND).filter(([k]) => masters.some((x) => x.kind === k));
+  return html`<div class="row"><label style="margin:0 0 10px">Mostrar<select data-change="lib"><option value="">Todo</option>${[...kinds, ['video', 'Listas para videoclip'], ['rejected', 'Rechazadas']].map(([k, l]) => html`<option value="${k}" ${k === f ? 'selected' : ''}>${l}</option>`)}</select></label></div>
+    ${list.length ? html`<div class="assets big">${list.map((x) => { const g = v.generations.find((y) => y.id === x.generation_id), kids = all.filter((y) => y.derived_from === x.id);
+      return html`<figure><a href="/api/assets/${x.id}/file" target="_blank">${thumb(x)}</a><figcaption><b>${x.title}</b><br><span class="mute">${x.width}×${x.height}${x.video_ready ? ' · videoclip' : ''}${x.ai_generated ? ' · IA' : ''}</span>
+        ${kids.length > 0 && html`<details><summary>${kids.length} ${kids.length === 1 ? 'formato' : 'formatos'}</summary>${kids.map((k) => { const m = F.find((y) => y.id === k.format); return html`<p><a href="/api/assets/${k.id}/file" download="${k.title}.jpg">${m?.label ?? k.title}</a><br><span class="mute">${m?.networks.join(', ')}</span></p>`; })}</details>`}
+        ${g && html`<details><summary>Cómo se hizo</summary><p>${g.collection}${g.identity_version ? ` · identidad v${g.identity_version}` : ''} · ${g.provider} ${g.model}</p><p class="text mute">${g.prompt}</p></details>`}
+        ${x.review === 'approved' && html`<button class="link" data-act="useBase" data-id="${x.id}">Crear a partir de esta</button><br><button class="link" data-act="exports" data-id="${x.id}">Adaptar a las redes</button><br>`}<button class="link" data-act="del" data-path="assets/${x.id}" data-ask="¿Borrar esta imagen para siempre?">Borrar</button></figcaption></figure>`; })}</div>` : html`<p class="mute">Nada por aquí todavía.</p>`}
+    ${f === 'video' && list.length > 0 && html`<p><a href="/api/artists/${S.artist}/video-kit" target="_blank">Ver los datos que recibirá el motor de videoclips</a></p>`}`;
+}
+let vt;
+/** Actualiza la revisión y la biblioteca sin tocar los formularios a medio rellenar. */
+async function refreshVisual(quiet) {
+  if (!$('#v-review')) return;
+  const next = await api(`artists/${S.artist}/visual`), key = (v) => v.generations.map((g) => g.id + g.status).join() + v.library.length;
+  const busy = quiet && $$('#v-review input').some((i) => i.value || i === document.activeElement), changed = key(next) !== key(S.visual);
+  if (!busy) { S.visual = next; if (changed || !quiet) { $('#v-review').innerHTML = visualReview().s; $('#v-library').innerHTML = visualLibrary().s; } }
+  watchVisual();
+}
+function watchVisual() { clearTimeout(vt); if (S.visual.generations.some((g) => ['queued', 'generating'].includes(g.status))) vt = setTimeout(() => refreshVisual(true).catch(() => watchVisual()), 5000); }
+function studioHelp() {
+  const f = $('#studio'); if (!f) return; const V = S.status.images, [t, id] = f.what.value.split(':'), tpl = t === 't' && V.templates.find((x) => x.id === id), n = tpl ? tpl.shots.length : Number(f.count.value) || 1;
+  $('#what-help').textContent = tpl ? `${tpl.help} Incluye: ${tpl.shots.map(shotName).join(', ')}.` : ''; $('#count-box').hidden = !!tpl; $('#studio-go').textContent = `Generar ${n} ${n === 1 ? 'imagen' : 'imágenes'}`;
 }
 
 // ---------- Redactor
@@ -192,6 +271,17 @@ const composer = () => { const f = $('#composer'), d = new FormData(f); return {
 // ---------- Acciones
 const acts = {
   async artistStatus(d) { await api(`artists/${d.id}`, { status: d.v }, 'PATCH'); await load(); location.hash = '#artistas'; },
+  async goVisual(d) { setArtist(d.id); location.hash = '#imagen'; return false; },
+  async casting() { await api(`artists/${S.artist}/visual/generate`, { shots: [{ shot: 'casting', count: 3 }], name: 'Propuestas de rostro' }); toast('Generando tres propuestas.'); await refreshVisual(); return false; },
+  async face(d) { const sheet = confirm('Será el rostro fijo del artista y se descartarán las otras propuestas.\n\n¿Generar además 3 ángulos más para reforzarlo? Son 3 imágenes de pago.\nAceptar: sí · Cancelar: solo fijar el rostro'); const r = await api(`images/${d.id}/approve`, { sheet }); await load(); toast(r.warning ?? 'Identidad fijada.'); },
+  async image(d) { const r = await api(`images/${d.id}/${d.v}`, {}); toast(r.warning ?? { approve: 'Aprobada. Se está adaptando a las redes.', reject: 'Rechazada.', cancel: 'Cancelada.' }[d.v]); await refreshVisual(); return false; },
+  async exports(d) { await api(`assets/${d.id}/exports`, {}); toast('Creando los formatos. Te avisaremos en Inicio.'); return false; },
+  async useBase(d) { const i = $(`#studio [name=base][value="${d.id}"]`); i.checked = true; i.closest('details').open = true; $('#studio').scrollIntoView({ behavior: 'smooth' }); return false; },
+  async identityVersion(d) { await api(`artists/${d.id}/visual/identity/${d.v}`, {}); await load(); },
+  async describe() {
+    const f = $('#identity'), ids = $$('select', f).filter((s) => s.value).map((s) => s.name.slice(5)); if (!ids.length) throw new Error('Marca primero para qué sirve cada foto.');
+    const t = await api(`artists/${S.artist}/visual/describe`, { assetIds: ids }); for (const [k] of TRAITS) if (t[k]) f[k].value = t[k]; toast('Revisa los rasgos antes de fijarlos.'); return false;
+  },
   async vertical(d) { await api(`assets/${d.id}/vertical`, {}); toast('Creando la versión vertical. Te avisaremos en Inicio.'); return false; },
   async del(d) { await api(d.path, undefined, 'DELETE'); await load(); },
   async connect(d) { location.href = (await api('accounts/connect', { platform: d.p, artistId: S.artist })).url; return false; },
@@ -215,9 +305,22 @@ const acts = {
   },
 };
 const submits = {
+  async refUpload(f, d) { const files = f.getAll('file'); for (const [i, x] of files.entries()) { toast(`Subiendo ${i + 1} de ${files.length}…`); const b = new FormData(); b.set('file', x); await api(`artists/${d.id}/assets?kind=reference&ai=0`, b); } await load(); toast('Subidas. Marca para qué sirve cada una.'); },
+  async identity(f, d) {
+    const refs = [...f].filter(([k, v]) => k.startsWith('role:') && v).map(([k, role]) => ({ asset_id: k.slice(5), role }));
+    toast('Comprobando que las fotos sean de la misma persona…');
+    await api(`artists/${d.id}/visual/identity`, { traits: Object.fromEntries(TRAITS.map(([k]) => [k, f.get(k)])), refs, rightsConfirmed: f.has('rights') }); await load(); toast('Identidad fijada.');
+  },
+  async generate(f, d) {
+    const [t, id] = f.get('what').split(':'), o = Object.fromEntries(['brief', 'outfit', 'title', 'songId', 'resolution', 'model'].map((k) => [k, f.get(k)]).filter(([, v]) => v));
+    if (f.has('keepModel') && o.model) await api(`artists/${d.id}`, { image_model: o.model }, 'PATCH');
+    await api(`artists/${d.id}/visual/generate`, { ...o, ...(t === 't' ? { template: id } : { shots: [{ shot: id, count: Number(f.get('count')) || 1 }] }), ...(f.get('base') ? { baseAssetId: f.get('base'), baseUse: f.get('baseUse') } : {}) });
+    toast('En marcha. Aparecerán arriba para que las revises.'); await refreshVisual(); return false;
+  },
+  async regenerate(f, d) { await api(`images/${d.id}/regenerate`, f.get('feedback') ? { feedback: f.get('feedback') } : {}); toast('Regenerando.'); await refreshVisual(); return false; },
   async login(f) { await api('login', { password: f.get('password') }); await load(); $('#top').hidden = false; },
   async newArtist(f) { const a = await api('artists', { name: f.get('name'), identity: { genre: f.get('genre') }, timezone: tzName }); await load(); setArtist(a.id); location.hash = `#ficha?id=${a.id}`; },
-  async invent(f) { toast('Inventando el artista…'); const a = await api('artists/invent', { brief: f.get('brief'), timezone: tzName }); await load(); location.hash = `#ficha?id=${a.id}`; },
+  async invent(f) { toast('Inventando el artista…'); const a = await api('artists/invent', { brief: f.get('brief'), timezone: tzName, faces: f.has('faces') ? 3 : 0 }); await load(); if (a.warning) toast(a.warning); location.hash = `#ficha?id=${a.id}`; },
   async saveArtist(f, d) { const o = Object.fromEntries(f); await api(`artists/${d.id}`, { name: o.name, timezone: o.timezone, approval_mode: o.approval_mode, identity: Object.fromEntries(FIELDS.map(([k]) => [k, o[k]])), ...(o.playbook !== undefined ? { playbook: o.playbook.split('\n').map((x) => x.trim()).filter(Boolean) } : {}) }, 'PATCH'); await load(); toast('Guardado.'); },
   async upload(f, d) { const files = f.getAll('file'); for (const [i, x] of files.entries()) { toast(`Subiendo ${i + 1} de ${files.length}…`); const b = new FormData(); b.set('file', x); await api(`artists/${d.id}/assets?${q({ kind: f.get('kind'), ai: f.has('ai') ? '1' : '0' })}`, b); } await load(); toast('Subido.'); },
   async add(f, d) { await api(d.path, Object.fromEntries([...f].filter(([, v]) => v))); await load(); },
@@ -238,6 +341,8 @@ document.addEventListener('click', (e) => { const el = e.target.closest('[data-a
 document.addEventListener('submit', (e) => { const f = e.target; if (!f.dataset.submit) return; e.preventDefault(); const b = e.submitter; perform(b, () => submits[f.dataset.submit](new FormData(f), f.dataset, b?.value)); });
 document.addEventListener('change', (e) => {
   const c = e.target.dataset.change; if (c === 'targets') drawTargets().catch((x) => toast(x.message));
+  if (c === 'studio') studioHelp();
+  if (c === 'lib') { S.libKind = e.target.value; $('#v-library').innerHTML = visualLibrary().s; }
   if (c === 'by' || c === 'days') { const [h, p] = location.hash.split('?'), u = new URLSearchParams(p); u.set(c, e.target.value); location.hash = `${h}?${u}`; }
   if (e.target.id === 'artist') { setArtist(e.target.value); render(); }
 });
@@ -254,7 +359,7 @@ async function render() {
   if (!S.status) return;
   const my = ++turn, [name, p] = (location.hash.slice(1) || 'inicio').split('?'), page = Object.hasOwn(pages, name) ? name : 'inicio';
   $('#nav').innerHTML = html`${Object.entries(pages).filter(([, v]) => v[0]).map(([k, v]) => html`<a href="#${k}" class="${k === page ? 'on' : ''}">${v[0]}${k === 'inicio' && S.status.unread ? ` (${S.status.unread})` : ''}</a>`)}`.s;
-  try { const out = await pages[page][1](new URLSearchParams(p)); if (my === turn) view.innerHTML = out.s; } catch (e) { if (S.status && my === turn) view.innerHTML = html`<div class="note err">${e.message}</div>`.s; }
+  try { const out = await pages[page][1](new URLSearchParams(p)); if (my === turn) { view.innerHTML = out.s; studioHelp(); } } catch (e) { if (S.status && my === turn) view.innerHTML = html`<div class="note err">${e.message}</div>`.s; }
 }
 function login() { S.status = null; turn++; $('#top').hidden = true; view.innerHTML = html`<form class="card" data-submit="login" style="max-width:360px;margin:12vh auto"><h1>AI MUSIC EMPIRE</h1><label>Contraseña<input type="password" name="password" required autocomplete="current-password"></label><button class="p">Entrar</button></form>`.s; }
 addEventListener('hashchange', () => { scrollTo(0, 0); render(); });

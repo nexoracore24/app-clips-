@@ -3,6 +3,7 @@
 Sello de artistas virtuales con su propio gestor de redes sociales. Los artistas creados por ti y los creados por la IA conviven y usan las mismas herramientas. No depende de Metricool ni de ningún intermediario.
 
 - [Documento maestro](docs/DOCUMENTO_MAESTRO.md): qué se pidió, qué está hecho y qué falta.
+- [Identidad visual](docs/IDENTIDAD_VISUAL.md): rostro fijo de cada artista, generación de imágenes y proveedores.
 - [Redes sociales](docs/REDES_SOCIALES.md): cómo dar de alta cada red y qué limita.
 
 ## Ponerlo en marcha
@@ -36,7 +37,8 @@ npm run typecheck
 |---|---|
 | `src/core` | Base de datos, cola de trabajos, planificador, cifrado, medios |
 | `src/social` | Un conector por red, cuentas y tokens, publicación, analítica |
+| `src/visual` | Identidad visual, generadores de imagen, verificación del rostro, formatos |
 | `src/artists` | Ficha de identidad e IA |
 | `src/api`, `public` | API e interfaz web |
 
-Para añadir una red se escribe un `Connector` (`src/social/types.ts`) y se registra en `src/social/registry.ts`.
+Para añadir una red se escribe un `Connector` (`src/social/types.ts`) y se registra en `src/social/registry.ts`. Para añadir un generador de imágenes, un `ImageProvider` en `src/visual/providers`.

@@ -24,12 +24,15 @@ export async function enqueue(type: string, payload: object,
 }
 
 /** SKIP LOCKED permite varios workers sin que dos cojan el mismo trabajo. Un arriendo vencido (worker caído) se recupera. */
-export function claim(): Promise<Job | undefined> {
+export const HEAVY = ['image', 'image_exports', 'vertical', 'plan', 'recommend'];
+/** Carriles separados: generar imágenes o vídeo nunca retrasa una publicación. Sin carril, coge cualquiera. */
+export function claim(lane?: 'light' | 'heavy'): Promise<Job | undefined> {
   return one<Job>(
     `UPDATE jobs SET status='running', locked_by=$1, locked_until=now()+make_interval(secs=>$2),
        attempts=attempts+1, updated_at=now()
-     WHERE id=(SELECT id FROM jobs WHERE (status='queued' AND run_at<=now()) OR (status='running' AND locked_until<now())
-       ORDER BY run_at, id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`, [randomUUID(), LEASE_SEC]);
+     WHERE id=(SELECT id FROM jobs WHERE ((status='queued' AND run_at<=now()) OR (status='running' AND locked_until<now()))
+         AND ($3::text IS NULL OR (type=ANY($4)) = ($3='heavy'))
+       ORDER BY run_at, id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`, [randomUUID(), LEASE_SEC, lane ?? null, HEAVY]);
 }
 
 export function backoffMs(attempt: number): number {
@@ -80,11 +83,12 @@ export async function execute(job: Job, handlers: Record<string, Handler>): Prom
   } finally { clearInterval(beat); }
 }
 
-export async function runWorker(handlers: Record<string, Handler>, concurrency: number, signal: AbortSignal) {
-  await Promise.all(Array.from({ length: concurrency }, async () => {
+export async function runWorker(handlers: Record<string, Handler>, lanes: { light: number; heavy: number }, signal: AbortSignal) {
+  const slots = (['light', 'heavy'] as const).flatMap((l) => Array.from({ length: lanes[l] }, () => l));
+  await Promise.all(slots.map(async (lane) => {
     while (!signal.aborted) {
       try {
-        const job = await claim();
+        const job = await claim(lane);
         if (job) { await execute(job, handlers); continue; }
       } catch (e: any) { console.error('[worker]', e.message); }
       await new Promise((r) => { const t = setTimeout(r, 1000); signal.addEventListener('abort', () => { clearTimeout(t); r(null); }, { once: true }); });

@@ -27,8 +27,8 @@ export async function createPost(p: PostInput, by: 'user' | 'ai', action: 'draft
     const artist = await one('SELECT * FROM artists WHERE id=$1', [p.artistId], c);
     if (!artist) throw new UserError('Artista no encontrado', 404);
     if (artist.status !== 'active') throw new UserError('Primero aprueba este artista.', 409);
-    const own = await one('SELECT count(*)::int AS n FROM assets WHERE artist_id=$1 AND id=ANY($2::uuid[])', [p.artistId, p.assetIds], c);
-    if (own.n !== new Set(p.assetIds).size) throw new UserError('Algún archivo no pertenece a este artista.');
+    const own = await one(`SELECT count(*)::int AS n FROM assets WHERE artist_id=$1 AND id=ANY($2::uuid[]) AND review='approved'`, [p.artistId, p.assetIds], c);
+    if (own.n !== new Set(p.assetIds).size) throw new UserError('Algún archivo no pertenece a este artista o no está aprobado.');
     for (const [table, id] of [['campaigns', p.campaignId], ['songs', p.songId]] as const)
       if (id && !(await one(`SELECT 1 FROM ${table} WHERE id=$1 AND artist_id=$2`, [id, p.artistId], c))) throw new UserError('La campaña o canción no pertenece a este artista.');
     const post = await one('INSERT INTO posts(artist_id,campaign_id,song_id,brief,created_by,ai_label) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',

@@ -1,5 +1,7 @@
 import { planHandler, recommendHandler, aiConfigured } from '../artists/ai.ts';
 import { accountSyncHandler, enqueueMetrics, metricsHandler, MIN_POSTS_FOR_INSIGHTS } from '../social/analytics.ts';
+import { exportsHandler } from '../visual/exports.ts';
+import { imageHandler } from '../visual/studio.ts';
 import { dispatchDue, publishHandler } from '../social/publisher.ts';
 import { db, rows } from './db.ts';
 import { makeVertical } from './media.ts';
@@ -8,6 +10,7 @@ import { enqueue, type Handler } from './queue.ts';
 
 export const handlers: Record<string, Handler> = {
   publish: publishHandler, metrics: metricsHandler, account_sync: accountSyncHandler, plan: planHandler, recommend: recommendHandler,
+  image: imageHandler, image_exports: exportsHandler,
   vertical: {
     async run(job) { const a = await makeVertical(job.payload.assetId); await notify('info', 'Versión vertical lista', a.title); },
     async onDead(_j, e) { await notify('error', 'No se pudo crear la versión vertical', e.message.slice(0, 300)); },

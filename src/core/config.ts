@@ -23,6 +23,11 @@ export const config = {
   /** Direcciones del proxy inverso (p. ej. «loopback, uniquelocal»). Solo de ellas se cree la IP del visitante. */
   trustProxy: env.TRUST_PROXY || false,
   workerConcurrency: Number(env.WORKER_CONCURRENCY ?? 4),
+  heavyConcurrency: Number(env.HEAVY_CONCURRENCY ?? 2),
+  /** Tope de imágenes de pago en 24 h, para que un descuido no dispare el gasto. */
+  imageDailyLimit: Number(env.IMAGE_DAILY_LIMIT ?? 60),
+  /** Repeticiones automáticas cuando el rostro generado no coincide. */
+  identityRetries: Number(env.IDENTITY_RETRIES ?? 1),
   maxUploadBytes: Number(env.MAX_UPLOAD_MB ?? 1024) * 1024 * 1024,
   /** Si el sistema estuvo parado y una publicación lleva más de este retraso, no se lanza a deshora. */
   missedWindowMinutes: Number(env.MISSED_WINDOW_MINUTES ?? 120),
