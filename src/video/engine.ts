@@ -37,14 +37,14 @@ function editable(c: any) { if (c.status === 'preparing') throw new UserError('E
 
 // ---------- Guion
 
-export async function createClip(artistId: string, q: { songId: string; title?: string; concept?: string; format: Frame; settings: Settings }) {
+export async function createClip(artistId: string, q: { productionId?: string; songId: string; title?: string; concept?: string; format: Frame; settings: Settings }) {
   const artist = await one('SELECT * FROM artists WHERE id=$1', [artistId]);
   if (!artist || artist.status !== 'active') throw new UserError('Elige un artista activo.', 409);
   const song = await songById(q.songId);
   if (song.artist_id !== artistId) throw new UserError('Esa canción no es de este artista.');
   await songAudio(song); await ready(song, q.settings);
   return tx(async (c) => {
-    const clip = await one('INSERT INTO videoclips(artist_id,song_id,title,concept,format,settings) VALUES($1,$2,$3,$4,$5,$6) RETURNING *', [artistId, song.id, q.title || song.title, q.concept ?? '', q.format, q.settings], c);
+    const clip = await one('INSERT INTO videoclips(artist_id,song_id,title,concept,format,settings,production_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *', [artistId, song.id, q.title || song.title, q.concept ?? '', q.format, q.settings, q.productionId ?? null], c);
     await enqueue('storyboard', { clipId: clip.id }, { dedupeKey: `storyboard:${clip.id}`, maxAttempts: 3 }, c);
     return clip;
   });
@@ -178,7 +178,7 @@ export async function mergeScene(id: string) {
 }
 
 /** Pide al estudio las imágenes que faltan. Las escenas con el mismo plano y descripción comparten una. */
-export async function createImages(clipId: string, count: number, model?: string) {
+export async function createImages(clipId: string, count: number, model?: string, productionId?: string) {
   const clip = await clipById(clipId); editable(clip);
   const [scenes, takes] = await Promise.all([scenesOf(clipId), takesOf(clipId)]), groups = new Map<string, Scene[]>();
   for (const s of scenes) if (missing(s, takes) === 'image') groups.set(lookKey(s), [...groups.get(lookKey(s)) ?? [], s]);
@@ -186,7 +186,7 @@ export async function createImages(clipId: string, count: number, model?: string
   if (groups.size !== count) throw new UserError(`Ahora hacen falta ${groups.size} imágenes. Vuelve a confirmarlo.`, 409);
   if (groups.size > Math.max(MAX_LOOKS, MAX_BATCH)) throw new UserError(`Hay ${groups.size} imágenes distintas. Reutiliza algunas hasta quedarte en ${MAX_BATCH}.`);
   const list = [...groups.values()];
-  const r = await createCollection({ artistId: clip.artist_id, shots: list.map((g) => ({ shot: g[0]!.shot, count: 1, brief: g[0]!.description || clip.concept })), name: `Videoclip: ${clip.title}`, songId: clip.song_id, aspect: clip.format, model });
+  const r = await createCollection({ artistId: clip.artist_id, shots: list.map((g) => ({ shot: g[0]!.shot, count: 1, brief: g[0]!.description || clip.concept })), name: `Videoclip: ${clip.title}`, songId: clip.song_id, aspect: clip.format, model, productionId });
   for (const [i, g] of list.entries()) await db().query('UPDATE video_scenes SET image_generation_id=$2 WHERE id=ANY($1::uuid[])', [g.map((s) => s.id), r.generations[i]]);
   await touch(clipId);
   return { images: list.length };

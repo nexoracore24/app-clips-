@@ -11,9 +11,12 @@ import { safeEqual, sign } from '../core/crypto.ts';
 import { db, one, rows, tx } from '../core/db.ts';
 import { PlatformError, UserError } from '../core/errors.ts';
 import { ingest, mediaPath, verifyMedia } from '../core/media.ts';
+import { health } from '../core/monitor.ts';
+import { musicRoutes, musicStatus } from '../music/routes.ts';
+import { pilotRoutes, pilotStatus } from '../autopilot/routes.ts';
 import { enqueue } from '../core/queue.ts';
 import { accessToken, beginConnect, candidates, chooseCandidate, disconnect, finishConnect, listAccounts, redirectUri } from '../social/accounts.ts';
-import { compare, followerHistory, postResults } from '../social/analytics.ts';
+import { checkAccount, compare, followerHistory, overview, postResults } from '../social/analytics.ts';
 import { cancel, createPost, editTarget, resolveUncertain, schedule } from '../social/posts.ts';
 import { connector, connectors } from '../social/registry.ts';
 import { creatorInfo } from '../social/tiktok.ts';
@@ -93,11 +96,13 @@ export async function buildServer(): Promise<FastifyInstance> {
     return { ok: true };
   });
   app.post('/api/logout', async (_q, reply) => { reply.header('set-cookie', 'empire=; Path=/; HttpOnly; Max-Age=0'); return { ok: true }; });
-  app.get('/api/health', async () => { await one('SELECT 1'); return { ok: true }; });
+  // Sin sesión solo se dice si está bien y qué falla, sin cifras: lo consultan Docker y el vigilante externo.
+  app.get('/api/health', async (req, reply) => { if (!(req.query as any).full) { await one('SELECT 1'); return { ok: true }; } const h = await health(); return reply.code(h.ok ? 200 : 503).send({ ok: h.ok, problems: h.problems }); });
+  app.get('/api/system', () => health());
 
   // ---- Resumen
   app.get('/api/status', async () => ({
-    ai: aiConfigured(), images: visualStatus(), video: videoStatus(), publicUrl: config.publicUrl, https: config.publicUrl.startsWith('https://'),
+    ai: aiConfigured(), images: visualStatus(), video: videoStatus(), music: musicStatus(), pilot: pilotStatus(), publicUrl: config.publicUrl, https: config.publicUrl.startsWith('https://'),
     platforms: Object.values(connectors).map((k) => ({ platform: k.platform, label: k.label, configured: k.configured(), env: k.env, redirectUri: redirectUri(k.platform),
       formats: k.formats, captionMax: k.captionMax, titleMax: k.titleMax, hashtagMax: k.hashtagMax, limitations: k.limitations })),
     unread: (await one('SELECT count(*)::int AS n FROM notifications WHERE read_at IS NULL')).n,
@@ -186,9 +191,13 @@ export async function buildServer(): Promise<FastifyInstance> {
 
   visualRoutes(app);
   videoRoutes(app);
+  musicRoutes(app);
+  pilotRoutes(app);
 
   // ---- Cuentas
   app.get('/api/accounts', (req) => listAccounts(z.object({ artistId: id.optional() }).parse(req.query).artistId));
+  app.get('/api/social/overview', () => overview());
+  app.post('/api/accounts/:id/check', (req) => checkAccount(Params.parse(req.params).id));
   app.post('/api/accounts/connect', async (req) => { const b = z.object({ platform: z.string(), artistId: id }).parse(req.body); return { url: await beginConnect(b.platform, b.artistId) }; });
   app.delete('/api/accounts/:id', async (req) => { await disconnect(Params.parse(req.params).id); return { ok: true }; });
   app.get('/api/accounts/:id/tiktok', async (req) => {

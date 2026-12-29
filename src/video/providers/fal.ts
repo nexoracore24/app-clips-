@@ -24,27 +24,38 @@ async function upload(m: Media, name: string): Promise<string> {
   }
 }
 
+/** Pone un trabajo en la cola de cualquier modelo de fal.ai. */
+export async function falStart(model: string, input: object): Promise<{ jobId: string }> {
+  const d = await call(`${QUEUE}/${model}`, { method: 'POST', headers: { ...headers(), 'x-fal-object-lifecycle-preference': DAY }, timeoutMs: 180_000, body: JSON.stringify(input) });
+  if (!d.ok) throw fail(d);
+  // La cola consulta por aplicación (dos primeros tramos), no por el modelo entero.
+  return { jobId: `${model.split('/').slice(0, 2).join('/')}/requests/${d.body.request_id}` };
+}
+/** El resultado del modelo, o null si aún trabaja. */
+export async function falPoll(id: string): Promise<any> {
+  const s = await call(`${QUEUE}/${id}/status`, { headers: headers() });
+  if (!s.ok) throw fail(s);
+  if (s.body.status !== 'COMPLETED') return null;
+  const r = await call(`${QUEUE}/${id}`, { headers: headers() });
+  if (!r.ok) throw fail(r);
+  return r.body;
+}
+
 export const fal: VideoProvider = {
   id: 'fal', label: 'fal.ai', env: 'FAL_KEY', configured: () => !!key(),
   models: [
     { id: 'fal-ai/creatify/aurora', label: 'Aurora (canta)', mode: 'lipsync', seconds: [59], usd: 0.14 },
     { id: 'fal-ai/bytedance/omnihuman/v1.5', label: 'OmniHuman 1.5 (canta)', mode: 'lipsync', seconds: [59], hdSeconds: [29], usd: 0.16 },
+    { id: 'fal-ai/kling-video/ai-avatar/v2/pro', label: 'Kling Avatar 2 Pro (canta)', mode: 'lipsync', seconds: [59], usd: 0.115 },
+    { id: 'fal-ai/kling-video/ai-avatar/v2/standard', label: 'Kling Avatar 2 (canta, el más barato)', mode: 'lipsync', seconds: [59], usd: 0.0562 },
   ],
   async start(r) {
     const [image_url, audio_url] = await Promise.all([upload(r.image, r.image.mime === 'image/png' ? 'imagen.png' : 'imagen.jpg'), upload(r.audio!, 'voz.wav')]);
-    const d = await call(`${QUEUE}/${r.model}`, { method: 'POST', headers: { ...headers(), 'x-fal-object-lifecycle-preference': DAY }, timeoutMs: 180_000,
-      body: JSON.stringify({ image_url, audio_url, prompt: r.prompt, resolution: r.hd ? '1080p' : '720p' }) });
-    if (!d.ok) throw fail(d);
-    // La cola consulta por aplicación (dos primeros tramos), no por el modelo entero.
-    return { jobId: `${r.model.split('/').slice(0, 2).join('/')}/requests/${d.body.request_id}` };
+    return falStart(r.model, { image_url, audio_url, prompt: r.prompt, ...(r.model.includes('kling') ? {} : { resolution: r.hd ? '1080p' : '720p' }) });
   },
   async poll(id) {
-    const s = await call(`${QUEUE}/${id}/status`, { headers: headers() });
-    if (!s.ok) throw fail(s);
-    if (s.body.status !== 'COMPLETED') return null;
-    const r = await call(`${QUEUE}/${id}`, { headers: headers() });
-    if (!r.ok) throw fail(r);
-    if (!r.body.video?.url) throw new PlatformError('permanent', 'fal_empty', 'fal.ai terminó sin entregar ningún vídeo.');
-    return download(r.body.video.url, { maxBytes: MAX_VIDEO });
+    const r = await falPoll(id); if (!r) return null;
+    if (!r.video?.url) throw new PlatformError('permanent', 'fal_empty', 'fal.ai terminó sin entregar ningún vídeo.');
+    return download(r.video.url, { maxBytes: MAX_VIDEO });
   },
 };

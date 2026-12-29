@@ -28,11 +28,21 @@ export const config = {
   imageDailyLimit: Number(env.IMAGE_DAILY_LIMIT ?? 60),
   /** Tope de segundos de vídeo de pago en 24 h. */
   videoDailySeconds: Number(env.VIDEO_DAILY_SECONDS ?? 180),
+  /** Tope de canciones de pago en 24 h. */
+  musicDailyLimit: Number(env.MUSIC_DAILY_LIMIT ?? 12),
+  /** Monta más deprisa a cambio de archivos más pesados. Para servidores modestos. */
+  get videoFast() { return env.VIDEO_FAST === '1'; },
+  /** Lo que se reserva por imagen al calcular presupuestos. Ajústalo al precio de tu proveedor. */
+  imageUsd: Number(env.IMAGE_USD ?? 0.15),
   /** Repeticiones automáticas cuando el rostro generado no coincide. */
   identityRetries: Number(env.IDENTITY_RETRIES ?? 1),
   maxUploadBytes: Number(env.MAX_UPLOAD_MB ?? 1024) * 1024 * 1024,
   /** Si el sistema estuvo parado y una publicación lleva más de este retraso, no se lanza a deshora. */
   missedWindowMinutes: Number(env.MISSED_WINDOW_MINUTES ?? 120),
+  /** Carpeta donde el servicio de copias deja la señal de la última. Sin ella no se vigila. */
+  get backupDir() { return env.BACKUP_DIR || null; },
+  /** Dirección que recibe los avisos importantes en el móvil (ntfy o compatible). */
+  get alertUrl() { return env.ALERT_URL || null; },
   get aiModel() { return env.AI_MODEL ?? 'claude-opus-5-6'; },
 };
 

@@ -35,7 +35,7 @@ const FIELDS = [['genre', 'Género musical'], ['language', 'Idioma'], ['personal
 // ---------- Páginas
 const pages = {
   inicio: ['Inicio', async () => {
-    const [todo, notes] = await Promise.all([api(`targets?${q({ status: 'pending_approval,failed,uncertain,awaiting_user', artistId: S.artist })}`), api('notifications')]);
+    const [todo, notes, prods] = await Promise.all([api(`targets?${q({ status: 'pending_approval,failed,uncertain,awaiting_user', artistId: S.artist })}`), api('notifications'), api(`productions?${q({ artistId: S.artist })}`)]), busy = prods.filter((x) => x.status === 'waiting' || (x.status === 'running' && x.step !== 'results'));
     const missing = S.status.platforms.filter((p) => !p.configured);
     const proposed = S.artists.filter((a) => a.status === 'proposed');
     api('notifications/read', {}).catch(() => {});
@@ -46,6 +46,7 @@ const pages = {
         ${!S.status.ai && html`<p>La IA no está conectada (ANTHROPIC_API_KEY). Todo lo manual funciona.</p>`}
         ${!S.status.https && html`<p>PUBLIC_URL no es HTTPS: las redes no podrán conectarse ni descargar tus archivos.</p>`}</div>`}
       ${proposed.length > 0 && html`<h2>Artistas propuestos por la IA</h2><div class="grid">${proposed.map(artistCard)}</div>`}
+      ${busy.length > 0 && html`<h2>Producciones</h2>${busy.map(prodCard)}`}
       <h2>Necesita tu atención</h2>${todo.length ? todo.map(targetCard) : html`<p class="mute">Nada pendiente.</p>`}
       <h2>Avisos</h2>${notes.length ? notes.slice(0, 20).map((n) => html`<div class="card"><div class="row"><span class="tag ${{ error: 'err', warn: 'warn' }[n.level] ?? ''}">${{ error: 'Error', warn: 'Aviso', info: 'Info' }[n.level]}</span><b class="grow">${n.title}</b><span class="mute small">${date(n.created_at)}</span></div>${n.body && html`<p>${n.body}</p>`}</div>`) : html`<p class="mute">Sin avisos.</p>`}`;
   }],
@@ -80,6 +81,63 @@ const pages = {
         <label>De qué habla<input name="notes"></label><button>Añadir canción</button></form>${songs.map((s) => html`<div class="card row"><b class="grow">${s.title}</b><button class="link" data-act="del" data-path="songs/${s.id}" data-ask="¿Borrar esta canción?">Borrar</button></div>`)}
       <h2>Campañas</h2><form class="card" data-submit="add" data-path="artists/${a.id}/campaigns"><label>Nombre<input name="name" required></label><label>Objetivo<input name="goal"></label><div class="row"><label class="grow">Desde<input type="date" name="starts_on"></label><label class="grow">Hasta<input type="date" name="ends_on"></label></div><button>Añadir campaña</button></form>${campaigns.map((s) => html`<div class="card row"><div class="grow"><b>${s.name}</b><p class="mute small">${s.goal} ${s.starts_on ?? ''} ${s.ends_on ? `→ ${s.ends_on}` : ''}</p></div><button class="link" data-act="del" data-path="campaigns/${s.id}" data-ask="¿Borrar esta campaña?">Borrar</button></div>`)}
       ${a.status === 'active' && html`<h2>Archivar</h2><button data-act="artistStatus" data-id="${a.id}" data-v="archived" data-ask="Se cancelará todo lo programado de ${a.name}. ¿Archivar?">Archivar artista</button>`}`;
+  }],
+  piloto: ['Piloto automático', async (p) => {
+    const id = p.get('id'), a = cur();
+    if (id) { S.prod = await api(`productions/${id}`); watchProd(); return html`<p><a href="#piloto">← Todas las producciones</a></p><div id="prod">${prodView()}</div>`; }
+    const [list, info] = await Promise.all([api(`productions?${q({ artistId: S.artist })}`), a && a.status === 'active' ? api(`artists/${a.id}/autopilot`) : null]), u = info?.pilot, c = u?.config ?? {}, sel = (v, w) => v === w ? 'selected' : '';
+    if (list.some((x) => x.status === 'running')) laterOn('#piloto', render);
+    return html`<h1>Piloto automático${a && ` de ${a.name}`}</h1>
+      ${!a ? html`<p>Elige un artista arriba a la derecha. Funciona igual con los tuyos y con los de la IA.</p>` : a.status !== 'active' ? html`<p>Primero <a href="#ficha?id=${a.id}">aprueba este artista</a>.</p>` : html`
+      <form class="card" data-submit="pilot" data-id="${a.id}"><p>Escribe y graba la canción, crea la portada, monta el videoclip, saca los clips, prepara las publicaciones, publica y mira los resultados.</p>
+        <label>De qué va (opcional)<textarea name="brief" placeholder="Si lo dejas vacío, sale de la ficha del artista">${c.brief ?? ''}</textarea></label>
+        <div class="row"><label class="grow">Duración<select name="seconds">${[[60, '1 minuto'], [120, '2 minutos'], [150, '2 minutos y medio'], [180, '3 minutos']].map(([v, l]) => html`<option value="${v}" ${sel(v, c.seconds ?? 150)}>${l}</option>`)}</select></label>
+          <label class="grow">Escenas cantando a cámara<input type="number" name="sing" min="0" max="12" value="${c.sing ?? (S.status.video.lipsync ? 3 : 0)}"></label><label class="grow">Clips para redes<input type="number" name="shorts" min="0" max="12" value="${c.shorts ?? 6}"></label></div>
+        <label>Quién decide<select name="review"><option value="1">Yo apruebo cada paso</option><option value="0" ${sel(c.review, false)}>Lo hace todo solo</option></select></label>
+        <p class="small mute">Publicar va aparte: ahora este artista ${a.approval_mode === 'auto' ? 'publica solo' : 'te pide aprobación'}. Se cambia en <a href="#ficha?id=${a.id}">su ficha</a>.</p>
+        <label class="check"><input type="checkbox" name="publish" ${c.publish === false ? '' : 'checked'}>Preparar las publicaciones en sus redes</label>
+        <div class="row"><button class="p" name="go" value="now">Ver precio y crear una</button></div>
+        <details data-keep ${u?.enabled ? 'open' : ''}><summary><b>Repetirlo solo</b> ${u?.enabled ? html`<span class="tag ok">Activado</span>` : html`<span class="tag">Apagado</span>`}</summary>
+          <div class="row"><label class="grow">Una canción cada (días)<input type="number" name="everyDays" min="1" max="90" value="${u?.every_days ?? 14}"></label><label class="grow">Máximo por canción ($)<input type="number" name="budget" min="0" max="1000" step="0.1" value="${u?.budget_usd ?? 5}"></label><label class="grow">Máximo al mes ($)<input type="number" name="monthly" min="0" max="1000" step="0.1" value="${u?.monthly_usd ?? 15}"></label></div>
+          <p class="small mute">Este mes lleva ${money(info.spentMonth)}.${u?.enabled ? ` Próxima: ${date(u.next_run_at)}.` : ''} Nunca pasa de estos topes sin preguntarte.</p>
+          <div class="row"><button name="go" value="on" class="${u?.enabled ? '' : 'p'}">${u?.enabled ? 'Guardar cambios' : 'Activar'}</button>${u?.enabled && html`<button name="go" value="off">Apagar</button>`}</div></details></form>`}
+      <h2>Producciones</h2>${list.length ? list.map(prodCard) : html`<p class="mute">Todavía ninguna.</p>`}`;
+  }],
+  musica: ['Música', async () => {
+    const a = cur(), M = S.status.music; if (!a) return html`<h1>Música</h1><p>Elige un artista arriba a la derecha.</p>`;
+    if (a.status !== 'active') return html`<h1>Música</h1><p>Primero <a href="#ficha?id=${a.id}">aprueba este artista</a>.</p>`;
+    const d = await api(`artists/${a.id}/discography`); S.disc = d; if (d.songs.some((s) => s.writing === 'working' || s.takes.some((t) => ['queued', 'generating'].includes(t.status)))) laterOn('#musica', render);
+    return html`<h1>Música de ${a.name}</h1>
+      <form class="card" data-submit="writeSong" data-id="${a.id}"><h3>Canción nueva</h3>
+        <label>De qué va<textarea name="brief" placeholder="Ej.: una noche en la azotea esperando un mensaje que no llega"></textarea></label>
+        <div class="row"><label class="grow">Título (opcional)<input name="title" maxlength="200"></label><label>Duración<select name="seconds">${[[60, '1:00'], [90, '1:30'], [120, '2:00'], [150, '2:30'], [180, '3:00'], [240, '4:00']].map(([v, l]) => html`<option value="${v}" ${v === 150 ? 'selected' : ''}>${l}</option>`)}</select></label></div>
+        <label class="check"><input type="checkbox" name="instrumental">Sin voz</label>
+        <button class="p" ${M.writer ? '' : 'disabled'}>Escribir la letra</button>
+        <p class="small mute">${M.writer ? 'Escribir no graba nada. Después la lees, la cambias y ves el precio antes de grabar.' : 'Para escribir letras falta ELEVENLABS_API_KEY o ANTHROPIC_API_KEY.'} ${M.current ? `Graba con ${M.current}.` : `Para grabar hace falta una de estas claves: ${M.providers.map((x) => x.env).join(', ')}.`}</p>
+        <details><summary>¿Y Suno?</summary><p class="small">Suno todavía no deja que otras aplicaciones creen canciones con su servicio. Si haces una allí, bájala y <a href="#ficha?id=${a.id}">súbela en su ficha</a>: aquí se le hace todo lo demás.</p></details></form>
+      <h2>Discografía</h2>${d.songs.length ? d.songs.map(trackCard) : html`<p class="mute">Todavía no hay canciones.</p>`}
+      <h2>Lanzamientos</h2><p class="small mute">Para agrupar canciones en un sencillo, un EP o un álbum y guardar sus enlaces. La app no las sube a Spotify: eso lo hace tu distribuidora.</p>
+      ${d.releases.map((x) => releaseForm(a, d.songs, x))}${releaseForm(a, d.songs)}`;
+  }],
+  animar: ['Animar mi foto', async () => {
+    const a = cur(), V = S.status.video; if (!a) return html`<h1>Animar mi foto</h1><p>Elige un artista arriba a la derecha.</p>`;
+    if (a.status !== 'active') return html`<h1>Animar mi foto</h1><p>Primero <a href="#ficha?id=${a.id}">aprueba este artista</a>.</p>`;
+    const [assets, songs, list] = await Promise.all([api(`artists/${a.id}/assets`), api(`artists/${a.id}/songs`), api(`productions?artistId=${a.id}`)]), photos = assets.filter((x) => x.mime === 'image/jpeg' && !x.derived_from && x.kind !== 'logo').slice(0, 24), audio = songs.filter((s) => s.audio_asset_id), mine = list.filter((x) => x.kind === 'photo');
+    const models = V.providers.filter((x) => x.configured).flatMap((x) => x.models.filter((m) => m.mode === 'lipsync' && !m.fromVideo).map((m) => ({ id: `${x.id}:${m.id}`, label: `${m.label}${m.usd ? ` · ${m.usd.toFixed(2).replace('.', ',')} $ por segundo` : ''}` })));
+    if (mine.some((x) => x.status === 'running')) laterOn('#animar', render);
+    return html`<h1>Animar mi foto</h1>
+      <form class="card" data-submit="animate" data-id="${a.id}"><p>Pon una foto y una canción. ${a.name} la canta moviendo el cuerpo y los labios.</p>
+        ${!models.length && html`<div class="note"><b>Falta el motor que mueve la foto</b><p>Hace falta FAL_KEY. Sin ella no se puede crear el vídeo.</p></div>`}
+        <label>Sube una foto<input type="file" name="file" accept="image/*"></label>
+        ${photos.length > 0 && html`<p class="small"><b>O elige una que ya tengas</b></p><div class="assets">${photos.map((x, i) => html`<figure><label>${thumb(x)}<input type="radio" name="photoId" value="${x.id}" ${i ? '' : 'checked'}> <span class="small">${x.title}</span></label></figure>`)}</div>`}
+        <p class="small mute">Mejor de frente, con la boca despejada y que se vea hasta la cintura: cuanto más cuerpo sale, más se mueve.</p>
+        <label>Canción<select name="songId" required>${audio.map((s) => html`<option value="${s.id}">${s.title}</option>`)}</select></label>${!audio.length && html`<p class="small">Primero <a href="#musica">crea una canción</a> o <a href="#ficha?id=${a.id}">sube la tuya</a>.</p>`}
+        <div class="row"><label class="grow">Cuánto dura<select name="seconds">${[8, 15, 20, 30, 45, 60].map((n) => html`<option value="${n}" ${n === 15 ? 'selected' : ''}>${n} segundos</option>`)}</select></label><label class="grow">Cómo se mueve<select name="move">${S.status.pilot.moves.map((m) => html`<option value="${m.id}" ${m.id === 'groove' ? 'selected' : ''}>${m.label}</option>`)}</select></label></div>
+        <details><summary>Más opciones</summary><div class="row"><label class="grow">Desde el segundo<input type="number" name="from" min="0" max="3600" step="0.5" placeholder="El mejor momento"></label><label class="grow">Forma<select name="format"><option value="9:16">Vertical</option><option value="16:9">Horizontal</option></select></label></div>
+          ${models.length > 0 && html`<label>Motor<select name="model">${models.map((m) => html`<option value="${m.id}">${m.label}</option>`)}</select></label>`}<label class="check"><input type="checkbox" name="lyrics" checked>Poner la letra</label></details>
+        <label class="check"><input type="checkbox" name="rights" required>La foto es mía o tengo permiso de quien sale</label>
+        <button class="p" ${models.length && audio.length ? '' : 'disabled'}>Ver precio</button></form>
+      ${mine.length > 0 && html`<h2>Tus vídeos</h2>${mine.map(prodCard)}`}`;
   }],
   imagen: ['Imagen', async () => {
     const a = cur(), V = S.status.images;
@@ -210,17 +268,23 @@ const pages = {
       <h2>Mejores publicaciones</h2>${d.posts.filter((x) => x.views !== null).slice(0, 10).map((x) => html`<div class="card"><div class="row"><b class="grow">${plat(x.platform).label} · ${x.artist}</b><span>${num(x.views)} visualizaciones</span></div><p class="small">${(x.title || x.caption).slice(0, 140)}</p><p class="mute small">${num(x.likes)} me gusta · ${num(x.comments)} comentarios · ${num(x.shares)} compartidos · retención ${num(x.retention_pct)} % · dato de ${date(x.captured_at)}</p>${x.external_url && html`<a href="${x.external_url}" target="_blank" rel="noopener">Ver</a>`}</div>`)}`;
   }],
   cuentas: ['Cuentas', async (p) => {
-    const accounts = await api(`accounts?${q({ artistId: S.artist })}`);
+    const [accounts, all] = await Promise.all([api(`accounts?${q({ artistId: S.artist })}`), S.artist ? [] : api('social/overview')]);
     const pick = p.get('choose') && await api(`oauth/${encodeURIComponent(p.get('choose'))}`).catch((e) => { toast(e.message); return null; });
     return html`<h1>Cuentas</h1>${p.get('msg') && html`<div class="note">${p.get('msg')}</div>`}
       ${pick && html`<div class="note"><b>¿Cuál es la de este artista?</b><div class="row">${pick.profiles.map((x) => html`<button data-act="choose" data-state="${p.get('choose')}" data-id="${x.externalId}">${x.username}</button>`)}</div></div>`}
-      ${accounts.map((x) => html`<div class="card row"><div class="grow"><b>${plat(x.platform).label} · ${x.username}</b><p class="mute small">${x.artist} · ${num(x.followers)} seguidores · ${x.published_24h} publicadas en 24 h</p>${x.status_detail && html`<p class="small">${x.status_detail}</p>`}</div>${x.status === 'connected' ? html`<span class="tag ok">Conectada</span>` : html`<span class="tag err">Reconectar</span>`}<button data-act="del" data-path="accounts/${x.id}" data-ask="Se cancelará lo programado en esta cuenta. ¿Desconectar?">Desconectar</button></div>`)}
+      ${all.length > 0 && html`<div class="grid">${all.map((a) => html`<div class="card"><div class="row"><h3 class="grow">${a.name}</h3>${a.autopilot && html`<span class="tag ok">Piloto activado</span>`}</div>
+        ${a.accounts.length ? a.accounts.map((x) => html`<p class="small">${plat(x.platform).label} · ${x.username}: ${x.status === 'connected' ? `${num(x.followers)} seguidores${x.change ? ` (${x.change > 0 ? '+' : ''}${num(x.change)} en 7 días)` : ''}` : html`<span class="tag err">Reconectar</span>`}</p>`) : html`<p class="small mute">Sin redes conectadas</p>`}
+        <p class="small">${a.published_7d} publicadas en 7 días · ${a.scheduled} programadas · ${a.pending} por aprobar${a.problems ? ` · ${a.problems} con problemas` : ''}</p><p class="small mute">${a.views_30d === null ? 'Sin visualizaciones todavía' : `${num(a.views_30d)} visualizaciones en 30 días`}${a.next_at ? ` · Próxima: ${date(a.next_at)}` : ''}</p><button data-act="pickArtist" data-id="${a.id}">Gestionar</button></div>`)}</div><h2>Cuentas conectadas</h2>${!accounts.length && html`<p class="mute">Ninguna todavía.</p>`}`}
+      ${accounts.map((x) => html`<div class="card row"><div class="grow"><b>${plat(x.platform).label} · ${x.username}</b><p class="mute small">${x.artist} · ${num(x.followers)} seguidores · ${x.published_24h} publicadas en 24 h</p>${x.status_detail && html`<p class="small">${x.status_detail}</p>`}</div>${x.status === 'connected' ? html`<span class="tag ok">Conectada</span>` : html`<span class="tag err">Reconectar</span>`}<button data-act="check" data-id="${x.id}">Comprobar</button><button data-act="del" data-path="accounts/${x.id}" data-ask="Se cancelará lo programado en esta cuenta. ¿Desconectar?">Desconectar</button></div>`)}
       <h2>Conectar ${cur() ? `para ${cur().name}` : ''}</h2>${!S.artist && html`<p class="mute">Elige un artista arriba para conectar sus cuentas.</p>`}
       <div class="grid">${S.status.platforms.map((k) => html`<div class="card"><h3>${k.label}</h3>${k.configured ? html`<button class="p" data-act="connect" data-p="${k.platform}" ${S.artist ? '' : 'disabled'}>Conectar ${k.label}</button>` : html`<p class="small">Sin configurar. Define <code>${k.env.join(' y ')}</code> y registra esta dirección de retorno:</p><p class="small"><code style="overflow-wrap:anywhere">${k.redirectUri}</code></p>`}
         <details><summary>Qué no permite y alternativas</summary>${k.limitations.map((l) => html`<p class="small"><b>${l.limit}</b><br>${l.alternative}</p>`)}</details></div>`)}</div>`;
   }],
-  motor: ['Motor', async () => { const jobs = await api('jobs'); const n = { publish: 'Publicar', metrics: 'Estadísticas', account_sync: 'Seguidores', plan: 'Plan con IA', recommend: 'Recomendaciones', voice: 'Voz y letra', storyboard: 'Guion de videoclip', take: 'Toma de vídeo', render: 'Montaje', image: 'Imagen', image_exports: 'Formatos de imagen', vertical: 'Versión vertical' }, st = { queued: 'En cola', running: 'En marcha', done: 'Hecho', dead: 'Fallido' };
-    return html`<h1>Motor</h1><p class="mute">Últimos trabajos de la cola.</p><div class="card scroll"><table><thead><tr><th>Trabajo</th><th>Estado</th><th>Próximo o último</th><th class="n">Intentos</th><th>Último error</th></tr></thead><tbody>${jobs.map((j) => html`<tr><td>${n[j.type] ?? j.type}</td><td>${st[j.status]}</td><td>${date(j.status === 'queued' ? j.run_at : j.updated_at)}</td><td class="n">${j.attempts}/${j.max_attempts}</td><td class="small">${j.last_error}</td></tr>`)}</tbody></table></div><button data-act="logout">Cerrar sesión</button>`; }],
+  motor: ['Motor', async () => { const [jobs, H] = await Promise.all([api('jobs'), api('system')]), gb = (b) => `${(b / 1e9).toFixed(1).replace('.', ',')} GB`, W = { worker: 'El trabajo en segundo plano no responde', disk: 'Queda poco disco', queue: 'Hay publicaciones con retraso', backup: 'No hay una copia de seguridad reciente' }; const n = { write_song: 'Letra', record_song: 'Grabar canción', production: 'Producción', short: 'Clip para redes', publish: 'Publicar', metrics: 'Estadísticas', account_sync: 'Seguidores', plan: 'Plan con IA', recommend: 'Recomendaciones', voice: 'Voz y letra', storyboard: 'Guion de videoclip', take: 'Toma de vídeo', render: 'Montaje', image: 'Imagen', image_exports: 'Formatos de imagen', vertical: 'Versión vertical' }, st = { queued: 'En cola', running: 'En marcha', done: 'Hecho', dead: 'Fallido' };
+    return html`<h1>Motor</h1>${H.ok ? html`<div class="card"><b>Todo en orden</b></div>` : html`<div class="note err"><b>Hay que mirar esto</b>${H.problems.map((x) => html`<p>${W[x]}</p>`)}</div>`}
+      <div class="grid"><div class="card"><h3>Servidor</h3>${H.disk && html`<p class="small">Disco libre: ${gb(H.disk.free)} de ${gb(H.disk.total)}</p>`}<p class="small">Tus archivos: ${H.media.files}, ${gb(H.media.bytes)}</p><p class="small">En cola: ${H.queue.queued} · en marcha: ${H.queue.running} · fallidos hoy: ${H.queue.dead_24h}</p></div>
+        <div class="card"><h3>Seguridad</h3><p class="small">Última copia: ${H.watchesBackup ? (H.backup ? date(H.backup) : 'ninguna todavía') : 'sin configurar en este servidor'}</p><p class="small">Avisos al móvil: ${H.alerts ? 'activados' : 'sin configurar (ALERT_URL)'}</p></div><div class="card"><h3>Gasto del piloto este mes</h3><p>${money(H.spentMonth)}</p><p class="small mute">Estimado. El cobro real lo hace cada proveedor.</p></div></div>
+      <h2>Últimos trabajos</h2><div class="card scroll"><table><thead><tr><th>Trabajo</th><th>Estado</th><th>Próximo o último</th><th class="n">Intentos</th><th>Último error</th></tr></thead><tbody>${jobs.map((j) => html`<tr><td>${n[j.type] ?? j.type}</td><td>${st[j.status]}</td><td>${date(j.status === 'queued' ? j.run_at : j.updated_at)}</td><td class="n">${j.attempts}/${j.max_attempts}</td><td class="small">${j.last_error}</td></tr>`)}</tbody></table></div><button data-act="logout">Cerrar sesión</button>`; }],
 };
 
 const artistCard = (a) => html`<div class="card row top">${a.photo_id ? html`<img class="thumb" src="/api/assets/${a.photo_id}/thumb" alt="">` : html`<div class="thumb">${a.name[0]}</div>`}<div class="grow"><h3><a href="#ficha?id=${a.id}">${a.name}</a></h3><p class="small mute">${a.identity.genre || 'Sin género'} · ${a.accounts} cuentas · ${a.songs} canciones</p><div class="row"><span class="tag">${a.origin === 'ai' ? 'IA' : 'Tuyo'}</span>${a.status === 'proposed' && html`<span class="tag warn">Por aprobar</span>`}${a.images_to_review > 0 && html`<span class="tag warn">${a.images_to_review} imágenes por revisar</span>`}${a.approval_mode === 'auto' && html`<span class="tag">Automático</span>`}</div></div></div>`;
@@ -282,6 +346,53 @@ function studioHelp() {
   const f = $('#studio'); if (!f) return; const V = S.status.images, [t, id] = f.what.value.split(':'), tpl = t === 't' && V.templates.find((x) => x.id === id), n = tpl ? tpl.shots.length : Number(f.count.value) || 1;
   $('#what-help').textContent = tpl ? `${tpl.help} Incluye: ${tpl.shots.map(shotName).join(', ')}.` : ''; $('#count-box').hidden = !!tpl; $('#studio-go').textContent = `Generar ${n} ${n === 1 ? 'imagen' : 'imágenes'}`;
 }
+
+// ---------- Música y producciones
+const money = (n) => `${Number(n).toFixed(2).replace('.', ',')} $`;
+let lt; const laterOn = (hash, fn) => { clearTimeout(lt); lt = setTimeout(() => { if (location.hash.split('?')[0] !== hash) return; idle() && !$$('audio', view).some((v) => !v.paused) && !$('form.dirty', view) ? fn() : laterOn(hash, fn); }, 5000); };
+const STEP = { lyrics: 'Letra', record: 'Canción', voice: 'Voz', face: 'Rostro', cover: 'Portada', clip: 'Videoclip', render: 'Montaje', shorts: 'Clips', posts: 'Publicaciones', results: 'Resultados' };
+const PROD = { running: ['En marcha', ''], waiting: ['Te necesita', 'warn'], done: ['Terminada', 'ok'], canceled: ['Parada', ''] };
+const prodTag = (p) => html`<span class="tag ${PROD[p.status][1]}">${p.status === 'running' && p.step === 'results' ? 'Esperando resultados' : PROD[p.status][0]}</span>`;
+const prodCard = (p) => html`<div class="card"><div class="row"><b class="grow"><a href="#piloto?id=${p.id}">${p.kind === 'photo' ? 'Animar foto' : 'Canción'}: ${p.song ?? 'sin título todavía'}</a></b>${prodTag(p)}</div><p class="small mute">${p.artist} · ${STEP[p.step]} · ${date(p.created_at)} · ${money(p.spent_usd)} de ${money(p.budget_usd)}</p>${p.ask && html`<p>${p.ask.text}</p>`}</div>`;
+function prodView() {
+  const p = S.prod, at = p.steps.indexOf(p.step), open = ['running', 'waiting'].includes(p.status), n = (st) => p.targets.filter((t) => st.includes(t.status)).reduce((x, t) => x + t.n, 0);
+  return html`<div class="row"><h1 class="grow">${p.song?.title ?? 'Producción'}</h1>${prodTag(p)}</div>
+    <ol class="steps">${p.steps.map((s, i) => html`<li class="${p.status === 'done' || i < at ? 'done' : i === at && open ? 'now' : ''}">${STEP[s]}</li>`)}</ol>
+    ${p.ask && html`<div class="note"><b>Te necesito</b><p>${p.ask.text}</p><div class="row">${p.ask.link && html`<a class="btn" href="${p.ask.link}">Ir a ${(pages[p.ask.link.slice(1).split('?')[0]] ?? ['verlo'])[0]}</a>`}
+      ${p.ask.code === 'budget' ? html`<button class="p" data-act="prodGo" data-id="${p.id}" data-usd="${p.ask.usd}" data-ask="Autorizas ${money(p.ask.usd)} más. ¿Seguir?">Autorizar ${money(p.ask.usd)} más</button>` : html`<button class="${p.ask.go ? 'p' : ''}" data-act="prodGo" data-id="${p.id}">${p.ask.go ?? 'Ya está, seguir'}</button>`}
+      ${p.ask.skip && html`<button data-act="prodGo" data-id="${p.id}" data-skip="1">Seguir sin esto</button>`}</div></div>`}
+    ${p.status === 'running' && p.step !== 'results' && html`<p>Trabajando en ${STEP[p.step].toLowerCase()}. Puedes salir de esta página; te aviso si te necesito.</p>`}
+    <div class="grid">${p.song?.cover_asset_id && html`<div class="card"><h3>Portada</h3><img class="shot" src="/api/assets/${p.song.cover_asset_id}/file" alt="Portada"></div>`}
+      ${p.song?.audio_asset_id && html`<div class="card"><h3>Canción</h3><audio controls preload="none" src="/api/assets/${p.song.audio_asset_id}/file"></audio></div>`}
+      ${p.render?.asset_id && html`<div class="card"><h3>${p.kind === 'photo' ? 'Tu vídeo' : 'Videoclip'}</h3><video class="shot" controls playsinline preload="metadata" src="/api/assets/${p.render.asset_id}/file"></video>${p.render.status === 'review' ? html`<div class="row"><button class="p" data-act="prodRender" data-id="${p.render.id}" data-v="approve">Me gusta</button><button data-act="prodRender" data-id="${p.render.id}" data-v="reject">Descartar</button></div>` : html`<p><a href="/api/assets/${p.render.asset_id}/file" download="${p.song?.title ?? 'video'}.mp4">Descargar</a></p>`}</div>`}
+      ${p.render && !p.render.asset_id && ['queued', 'rendering'].includes(p.render.status) && html`<div class="card"><h3>Montando</h3><progress value="${p.render.progress}" max="1"></progress></div>`}
+      ${p.shorts.length > 0 && html`<div class="card"><h3>Clips para redes</h3><p>${p.shorts.filter((x) => x.asset_id).length} de ${p.shorts.length} hechos</p><p><a href="#redes">Verlos</a></p></div>`}
+      ${p.targets.length > 0 && html`<div class="card"><h3>Publicaciones</h3><p>${n(['published'])} publicadas · ${n(['scheduled', 'publishing'])} programadas · ${n(['pending_approval'])} por aprobar${n(['failed', 'uncertain']) ? ` · ${n(['failed', 'uncertain'])} con problemas` : ''}</p><p><a href="#publicaciones">Verlas</a></p></div>`}</div>
+    <h2>Qué ha pasado</h2><div class="card"><p class="small mute">Gasto estimado: ${money(p.spent_usd)} de ${money(p.budget_usd)}. El cobro real lo hace cada proveedor.</p>${p.events.map((e) => html`<p class="small"><span class="mute">${date(e.created_at)}</span> ${e.text}${e.usd !== null && html` <b>${money(e.usd)}</b>`}</p>`)}</div>
+    ${open && html`<button data-act="prodStop" data-id="${p.id}" data-ask="Se para aquí. Lo ya creado se conserva. ¿Parar?">Parar esta producción</button>`}`;
+}
+async function refreshProd() { if (!S.prod || !$('#prod')) return; S.prod = await api(`productions/${S.prod.id}`); if ($('#prod')) $('#prod').innerHTML = prodView().s; watchProd(); }
+function watchProd() { if (['running', 'waiting'].includes(S.prod.status)) laterOn('#piloto', () => refreshProd().catch(() => watchProd())); }
+const DRAFT = (s) => s.writing === 'working' ? ['Escribiendo', 'warn'] : s.takes.some((t) => ['queued', 'generating'].includes(t.status)) ? ['Grabando', 'warn'] : s.audio_asset_id ? ['Lista', 'ok'] : s.takes.some((t) => t.status === 'review') ? ['Escúchala', 'warn'] : s.writing === 'failed' ? ['Falló', 'err'] : s.draft ? ['Letra escrita', ''] : ['Sin audio', ''];
+function trackCard(s) {
+  const t = DRAFT(s), busy = s.writing === 'working' || s.takes.some((x) => ['queued', 'generating'].includes(x.status)), pend = s.takes.filter((x) => x.status === 'review');
+  return html`<div class="card" id="t-${s.id}"><div class="row top">${s.cover_asset_id ? html`<img class="thumb" loading="lazy" src="/api/assets/${s.cover_asset_id}/thumb" alt="">` : html`<div class="thumb">♪</div>`}<div class="grow"><h3>${s.title}</h3><p class="small mute">${[s.duration_ms && clock(s.duration_ms), s.origin === 'ai' ? 'Creada aquí' : 'Subida', s.clips && `${s.clips} ${s.clips === 1 ? 'videoclip' : 'videoclips'}`, s.shorts && `${s.shorts} ${s.shorts === 1 ? 'clip' : 'clips'}`, s.published && `${s.published} ${s.published === 1 ? 'publicación' : 'publicaciones'}`].filter(Boolean).join(' · ')}</p></div><span class="tag ${t[1]}">${t[0]}</span></div>
+    ${s.writing_error && s.writing === 'failed' && html`<div class="note err">${s.writing_error}</div>`}
+    ${s.audio_asset_id && html`<audio controls preload="none" src="/api/assets/${s.audio_asset_id}/file"></audio><div class="row"><a class="btn" href="#videoclips?song=${s.id}">Videoclip</a><a class="btn" href="#redes?song=${s.id}">Clips para redes</a><a class="btn" href="/api/assets/${s.audio_asset_id}/file" download="${s.title}.mp3">Descargar</a></div>`}
+    ${pend.map((x) => html`<div class="take"><b>Grabación nueva</b> <span class="small mute">${date(x.at)}</span><audio controls preload="none" src="/api/assets/${x.asset_id}/file"></audio><div class="row"><button class="p" data-act="songTake" data-id="${x.id}" data-v="approve">Usar esta</button><button data-act="songTake" data-id="${x.id}" data-v="reject">Descartar</button></div></div>`)}
+    ${s.takes[0]?.status === 'failed' && html`<div class="note err">${s.takes[0].error}</div>`}
+    ${s.draft && !busy && html`<details data-keep ${!s.audio_asset_id && !pend.length ? 'open' : ''}><summary>Letra y estilo</summary><form data-submit="draft" data-id="${s.id}"><label>Título<input name="title" value="${s.title}" required maxlength="200"></label><label>Letra, con cada parte entre corchetes<textarea name="text" rows="12">${s.draft}</textarea></label><label>Estilo musical, en inglés<textarea name="style" rows="3">${s.style}</textarea></label><label>Duración en segundos<input type="number" name="seconds" min="30" max="300" value="${s.target_seconds}"></label>
+      <div class="row"><button class="p" name="go" value="record" ${S.status.music.current ? '' : 'disabled'}>${s.takes.length ? 'Grabar otra versión' : 'Ver precio y grabar'}</button><button name="go" value="save">Guardar</button><button name="go" value="rewrite" ${S.status.music.writer ? '' : 'disabled'}>Escribir otra letra</button></div></form></details>`}
+    ${!s.draft && s.writing === 'failed' && html`<button data-act="rewrite" data-id="${s.id}">Intentarlo otra vez</button>`}</div>`;
+}
+const releaseForm = (a, songs, x) => { const mine = x ? songs.filter((s) => s.release_id === x.id).sort((p, r) => p.track_no - r.track_no) : [], usable = songs.filter((s) => s.audio_asset_id && (!s.release_id || s.release_id === x?.id)), K = { single: 'Sencillo', ep: 'EP', album: 'Álbum' };
+  return html`<details class="card" data-keep><summary><b>${x ? x.title : 'Añadir un lanzamiento'}</b>${x && html` <span class="small mute">${K[x.kind]} · ${mine.length} ${mine.length === 1 ? 'canción' : 'canciones'}${x.release_date ? ` · ${x.release_date}` : ''}</span> <span class="tag ${x.status === 'released' ? 'ok' : ''}">${x.status === 'released' ? 'Publicado' : 'Previsto'}</span>`}</summary>
+    ${x && html`<ol>${mine.map((s) => html`<li>${s.title}</li>`)}</ol>${x.links.map((l) => html`<p><a href="${l.url}" target="_blank" rel="noopener">${l.name}</a></p>`)}`}
+    <form data-submit="release" data-id="${x?.id ?? ''}" data-artist="${a.id}"><label>Título<input name="title" value="${x?.title ?? ''}" required maxlength="200"></label><div class="row"><label class="grow">Tipo<select name="kind">${Object.entries(K).map(([k, l]) => html`<option value="${k}" ${x?.kind === k ? 'selected' : ''}>${l}</option>`)}</select></label><label class="grow">Estado<select name="status"><option value="planned">Previsto</option><option value="released" ${x?.status === 'released' ? 'selected' : ''}>Publicado</option></select></label><label class="grow">Fecha<input type="date" name="release_date" value="${x?.release_date ?? ''}"></label></div>
+      <label>UPC (te lo da la distribuidora)<input name="upc" inputmode="numeric" value="${x?.upc ?? ''}"></label><label>Enlaces, uno por línea: nombre y dirección<textarea name="links" placeholder="Spotify https://open.spotify.com/…">${(x?.links ?? []).map((l) => `${l.name} ${l.url}`).join('\n')}</textarea></label>
+      ${usable.length > 0 && html`<p class="small"><b>Canciones</b></p>${usable.map((s) => html`<label class="check"><input type="checkbox" name="song" value="${s.id}" ${mine.includes(s) ? 'checked' : ''}>${s.title}</label>`)}`}
+      <div class="row"><button class="p">Guardar</button>${x && html`<button type="button" data-act="del" data-path="releases/${x.id}" data-ask="¿Borrar este lanzamiento? Las canciones se conservan.">Borrar</button>`}</div></form></details>`; };
+const bill = (e) => `${e.lines.map((l) => `${l.what}: ${l.usd === null ? 'falta el motor' : l.usd ? money(l.usd) : l.note ?? 'gratis'}`).join('\n')}\n\nTotal aproximado: ${money(e.usd)}`;
 
 // ---------- Videoclips
 let ct;
@@ -406,6 +517,12 @@ const composer = () => { const f = $('#composer'), d = new FormData(f); return {
 
 // ---------- Acciones
 const acts = {
+  async prodGo(d) { await api(`productions/${d.id}/continue`, { ...(d.skip ? { skip: true } : {}), ...(d.usd ? { addUsd: Number(d.usd) } : {}) }); toast('Seguimos.'); await refreshProd(); return false; },
+  async prodStop(d) { await api(`productions/${d.id}/cancel`, {}); await refreshProd(); return false; },
+  async prodRender(d) { await api(`renders/${d.id}/${d.v}`, {}); await api(`productions/${S.prod.id}/continue`, {}).catch(() => {}); await refreshProd(); return false; },
+  async songTake(d) { await api(`song-takes/${d.id}/${d.v}`, {}); toast(d.v === 'approve' ? 'Guardada en su discografía.' : 'Descartada.'); },
+  async rewrite(d) { await api(`songs/${d.id}/rewrite`, {}); toast('Escribiendo.'); },
+  async check(d) { const r = await api(`accounts/${d.id}/check`, {}); toast(`Conexión correcta.${r.followers === null ? '' : ` ${num(r.followers)} seguidores.`}`); },
   async artistStatus(d) { await api(`artists/${d.id}`, { status: d.v }, 'PATCH'); await load(); location.hash = '#artistas'; },
   async goVisual(d) { setArtist(d.id); location.hash = '#imagen'; return false; },
   async casting() { await api(`artists/${S.artist}/visual/generate`, { shots: [{ shot: 'casting', count: 3 }], name: 'Propuestas de rostro' }); toast('Generando tres propuestas.'); await refreshVisual(); return false; },
@@ -438,6 +555,7 @@ const acts = {
   async clip(d, el) { await navigator.clipboard.writeText($('[data-text]', el.closest('.card')).textContent); toast('Texto copiado.'); return false; },
   async recommend() { await api(`artists/${S.artist}/recommendations`, {}); },
   async rec(d) { await api(`recommendations/${d.id}/${d.v}`, {}); await load(); },
+  async pickArtist(d) { setArtist(d.id); },
   async logout() { await api('logout', {}); login(); return false; },
   async copy() {
     const c = composer(), t = chosen(); if (!t.length) throw new Error('Elige al menos una cuenta.');
@@ -453,6 +571,34 @@ const acts = {
   },
 };
 const submits = {
+  async writeSong(f, d) { await api(`artists/${d.id}/songs/write`, { brief: f.get('brief'), ...(f.get('title').trim() ? { title: f.get('title') } : {}), seconds: Number(f.get('seconds')), instrumental: f.has('instrumental') }); toast('Escribiendo la letra.'); document.activeElement?.blur(); },
+  async draft(f, d, go) {
+    const old = S.disc.songs.find((s) => s.id === d.id); if (go === 'rewrite') { if (!confirm('Se cambiará la letra actual por otra. ¿Seguir?')) return false; await api(`songs/${d.id}/rewrite`, {}); toast('Escribiendo otra.'); return; }
+    await api(`songs/${d.id}/draft`, { title: f.get('title'), style: f.get('style'), seconds: Number(f.get('seconds')), ...(f.get('text') !== old.draft || Number(f.get('seconds')) !== old.target_seconds ? { text: f.get('text') } : {}) }, 'PATCH'); if (go !== 'record') return void toast('Guardado.');
+    const e = await api(`songs/${d.id}/record`, {}); if (!confirm(`Grabar «${f.get('title')}» con ${e.model} cuesta unos ${money(e.usd)}.${e.exact ? ` Durará ${clock(e.seconds * 1000)}.` : ' Este motor decide la duración.'}\n\n¿Grabar?`)) return;
+    await api(`songs/${d.id}/record`, { usd: e.usd }); toast('Grabando. Puedes salir de esta página.');
+  },
+  async release(f, d) {
+    const links = f.get('links').split('\n').map((x) => x.trim()).filter(Boolean).map((x) => { const m = /^(.*?)\s*(https:\/\/\S+)$/.exec(x); if (!m) throw new Error(`Falta la dirección en «${x}»`); return { name: m[1] || new URL(m[2]).hostname, url: m[2] }; });
+    await api(d.id ? `releases/${d.id}` : `artists/${d.artist}/releases`, { title: f.get('title'), kind: f.get('kind'), status: f.get('status'), release_date: f.get('release_date') || null, upc: f.get('upc').trim() || null, links, songIds: f.getAll('song') }, d.id ? 'PATCH' : 'POST'); toast('Guardado.');
+  },
+  async pilot(f, d, go) {
+    const config = { brief: f.get('brief'), seconds: Number(f.get('seconds')), sing: Number(f.get('sing')), shorts: Number(f.get('shorts')), review: f.get('review') === '1', publish: f.has('publish') };
+    if (go === 'now') {
+      const e = await api(`artists/${d.id}/productions/estimate`, { config }); if (!confirm(`${bill(e)}\n\nNo pasará de ${money(e.budget)} sin preguntarte. ¿Empezar?`)) return false;
+      location.hash = `#piloto?id=${(await api(`artists/${d.id}/productions`, { config, budget: e.budget })).id}`; return false;
+    }
+    const b = { enabled: go === 'on', everyDays: Number(f.get('everyDays')), budget: Number(f.get('budget')), monthly: Number(f.get('monthly')), config };
+    if (go === 'on') { const e = await api(`artists/${d.id}/productions/estimate`, { config }); if (!confirm(`Cada canción:\n${bill(e)}\n\nUna cada ${b.everyDays} días. Máximo ${money(b.budget)} por canción y ${money(b.monthly)} al mes.\nLa primera empieza ahora. ¿Activar?`)) return false; }
+    await api(`artists/${d.id}/autopilot`, b, 'PUT'); toast(go === 'on' ? 'Activado.' : 'Apagado. Lo que esté en marcha sigue.');
+  },
+  async animate(f, d) {
+    let photoId = f.get('photoId'); const file = f.get('file'); if (file?.size) { toast('Subiendo la foto…'); const b = new FormData(); b.set('file', file); photoId = (await api(`artists/${d.id}/assets?kind=photo&ai=0`, b)).id; } if (!photoId) throw new Error('Pon una foto.');
+    const config = { photoId, songId: f.get('songId'), seconds: Number(f.get('seconds')), move: f.get('move'), format: f.get('format'), lyrics: f.has('lyrics'), ...(f.get('model') ? { model: f.get('model') } : {}), ...(f.get('from') ? { fromMs: Math.round(Number(f.get('from')) * 1000) } : {}) }, e = await api(`artists/${d.id}/productions/estimate`, { kind: 'photo', config });
+    if (e.missing.length) throw new Error(`Falta la clave para: ${e.missing.join(', ')}.`);
+    if (!confirm(`${bill(e)}\n\nNo pasará de ${money(e.budget)} sin preguntarte. ¿Crear el vídeo?`)) return;
+    location.hash = `#piloto?id=${(await api(`artists/${d.id}/productions`, { kind: 'photo', config, budget: e.budget, rightsConfirmed: true })).id}`; return false;
+  },
   async newShorts(f, d) {
     const r = await api(`artists/${d.id}/shorts`, { songId: f.get('songId'), count: Number(f.get('count')), length: f.get('length'), format: f.get('format'), pace: f.get('pace'), ...(f.get('lyrics') ? { lyrics: f.get('lyrics') } : {}), look: f.get('look'), hooks: f.get('hooks').split('\n').map((x) => x.trim()).filter(Boolean), ending: f.get('ending'), videoIds: f.getAll('video') });
     toast(r.why ? `Montando ${r.made} de ${r.asked}. ${r.why}` : `Montando ${r.made} ${r.made === 1 ? 'vídeo' : 'vídeos'}.`); document.activeElement?.blur(); await refreshShorts(); return false;
@@ -518,6 +664,7 @@ async function perform(btn, fn) {
 }
 document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (!el || (el.dataset.ask && !confirm(el.dataset.ask))) return; perform(el, () => acts[el.dataset.act](el.dataset, el)); });
 document.addEventListener('submit', (e) => { const f = e.target; if (!f.dataset.submit) return; e.preventDefault(); const b = e.submitter; perform(b, () => submits[f.dataset.submit](new FormData(f), f.dataset, b?.value)); });
+document.addEventListener('input', (e) => { const f = e.target.closest('form'); if (f) f.classList.add('dirty'); });
 document.addEventListener('change', (e) => {
   const c = e.target.dataset.change; if (c === 'shortSong') { S.shortSong = e.target.value; location.hash = `#redes?song=${e.target.value}`; } if (c === 'targets') drawTargets().catch((x) => toast(x.message));
   if (c === 'studio') studioHelp();
@@ -533,11 +680,12 @@ async function load() {
   if (S.artist && !cur()) S.artist = localStorage.artist = '';
   $('#artist').innerHTML = html`<option value="">Todos los artistas</option>${S.artists.map((a) => html`<option value="${a.id}">${a.name}</option>`)}`.s; $('#artist').value = S.artist;
 }
+const NAV = ['inicio', 'piloto', 'musica', 'animar', 'videoclips', 'redes', 'publicar', 'calendario', 'publicaciones', 'analitica', 'cuentas', 'imagen', 'artistas', 'motor'];
 let turn = 0;
 async function render() {
   if (!S.status) return;
   const my = ++turn, [name, p] = (location.hash.slice(1) || 'inicio').split('?'), page = Object.hasOwn(pages, name) ? name : 'inicio';
-  $('#nav').innerHTML = html`${Object.entries(pages).filter(([, v]) => v[0]).map(([k, v]) => html`<a href="#${k}" class="${k === page ? 'on' : ''}">${v[0]}${k === 'inicio' && S.status.unread ? ` (${S.status.unread})` : ''}</a>`)}`.s;
+  $('#nav').innerHTML = html`${NAV.map((k) => [k, pages[k]]).map(([k, v]) => html`<a href="#${k}" class="${k === page ? 'on' : ''}">${v[0]}${k === 'inicio' && S.status.unread ? ` (${S.status.unread})` : ''}</a>`)}`.s;
   try { const out = await pages[page][1](new URLSearchParams(p)); if (my === turn) { view.innerHTML = out.s; studioHelp(); } } catch (e) { if (S.status && my === turn) view.innerHTML = html`<div class="note err">${e.message}</div>`.s; }
 }
 function login() { S.status = null; turn++; $('#top').hidden = true; view.innerHTML = html`<form class="card" data-submit="login" style="max-width:360px;margin:12vh auto"><h1>AI MUSIC EMPIRE</h1><label>Contraseña<input type="password" name="password" required autocomplete="current-password"></label><button class="p">Entrar</button></form>`.s; }

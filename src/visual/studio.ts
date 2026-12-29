@@ -15,7 +15,7 @@ import type { Aspect, Resolution } from './providers/types.ts';
 
 export interface StudioRequest {
   artistId: string; template?: string; shots?: { shot: string; count: number; brief?: string }[]; name?: string; brief?: string; outfit?: string; title?: string; songId?: string | null;
-  aspect?: Aspect; resolution?: Resolution; model?: string; baseAssetId?: string | null; baseUse?: BaseUse;
+  productionId?: string; aspect?: Aspect; resolution?: Resolution; model?: string; baseAssetId?: string | null; baseUse?: BaseUse;
 }
 export const MAX_BATCH = 12;
 
@@ -44,8 +44,8 @@ export async function createCollection(q: StudioRequest, by: 'user' | 'ai' = 'us
   if (q.songId && !(await one('SELECT 1 FROM songs WHERE id=$1 AND artist_id=$2', [q.songId, q.artistId]))) throw new UserError('Esa canción no es de este artista.');
   return tx(async (c) => {
     await reserve(list.length, c);
-    const col = await one('INSERT INTO image_collections(artist_id,name,template,brief,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id',
-      [q.artistId, q.name || tpl?.label || (list.length === 1 ? list[0]!.label : 'Colección'), tpl?.id ?? 'custom', q.brief ?? '', by], c);
+    const col = await one('INSERT INTO image_collections(artist_id,name,template,brief,created_by,production_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',
+      [q.artistId, q.name || tpl?.label || (list.length === 1 ? list[0]!.label : 'Colección'), tpl?.id ?? 'custom', q.brief ?? '', by, q.productionId ?? null], c);
     const ids: string[] = [];
     for (const s of list) {
       const wanted = q.resolution ?? s.resolution ?? '1K';

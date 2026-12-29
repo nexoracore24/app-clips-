@@ -20,7 +20,7 @@ import { analysis, audioTask, songAudio, songById, type Line, type Voice } from 
 
 export const MAX_SHORTS = 30;
 export interface ShortSettings { pace: Pace; lyrics: LyricStyle | 'mix'; look: Look | 'mix'; videoIds: string[] }
-export interface ShortRequest extends ShortSettings { songId: string; count: number; length: Length; format: Frame; hooks: string[]; ending: string }
+export interface ShortRequest extends ShortSettings { productionId?: string; songId: string; count: number; length: Length; format: Frame; hooks: string[]; ending: string }
 interface Row { id: string; artist_id: string; song_id: string; format: Frame; from_ms: number; to_ms: number; shots: Shot[]; settings: ShortSettings; lyrics: LyricStyle; look: Look; hook: string; ending: string; caption: string; status: string; version: number; asset_id: string | null }
 
 // ---------- Con qué se cuenta
@@ -91,9 +91,9 @@ function captionOf(song: any, artist: any, p: Plan) {
   const line = (song.lyric_lines as Line[] | null)?.find((l) => l.start >= p.from - 0.3 && l.end <= p.to + 0.3)?.text.trim();
   return `${line ? `«${line.replace(/[<>]/g, '')}»\n\n` : ''}${song.title} · ${artist.name}`;
 }
-const save = (c: import('pg').PoolClient, r: { artistId: string; songId: string; format: Frame; plan: Plan; settings: ShortSettings; lyrics: LyricStyle; look: Look; hook: string; ending: string; caption: string }) =>
-  one<Row>('INSERT INTO shorts(artist_id,song_id,format,from_ms,to_ms,shots,settings,lyrics,look,hook,ending,caption) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *',
-    [r.artistId, r.songId, r.format, Math.round(r.plan.from * 1000), Math.round(r.plan.to * 1000), JSON.stringify(r.plan.shots), r.settings, r.lyrics, r.look, r.hook, r.ending, r.caption], c);
+const save = (c: import('pg').PoolClient, r: { artistId: string; songId: string; format: Frame; plan: Plan; settings: ShortSettings; lyrics: LyricStyle; look: Look; hook: string; ending: string; caption: string; productionId?: string }) =>
+  one<Row>('INSERT INTO shorts(artist_id,song_id,format,from_ms,to_ms,shots,settings,lyrics,look,hook,ending,caption,production_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *',
+    [r.artistId, r.songId, r.format, Math.round(r.plan.from * 1000), Math.round(r.plan.to * 1000), JSON.stringify(r.plan.shots), r.settings, r.lyrics, r.look, r.hook, r.ending, r.caption, r.productionId ?? null], c);
 const queue = (s: { id: string; version: number }, c?: import('pg').PoolClient) => enqueue('short', { shortId: s.id, version: s.version }, { dedupeKey: `short:${s.id}:${s.version}`, maxAttempts: 2 }, c);
 
 export async function createShorts(artistId: string, q: ShortRequest) {
@@ -107,7 +107,7 @@ export async function createShorts(artistId: string, q: ShortRequest) {
     await c.query('SELECT 1 FROM songs WHERE id=$1 FOR UPDATE', [song.id]);
     const before = await past(song.id), plans = planShorts(m, { count: q.count, length: q.length, seed: before.length * 7919 + 17, before }), settings: ShortSettings = { pace: q.pace, lyrics: q.lyrics, look: q.look, videoIds: q.videoIds }, ids: string[] = [];
     for (const [i, plan] of plans.entries()) {
-      const n = before.length + i, s = await save(c, { artistId, songId: song.id, format: q.format, plan, settings, ending: q.ending, hook: q.hooks.length ? q.hooks[i % q.hooks.length]! : '', caption: captionOf(song, artist, plan),
+      const n = before.length + i, s = await save(c, { productionId: q.productionId, artistId, songId: song.id, format: q.format, plan, settings, ending: q.ending, hook: q.hooks.length ? q.hooks[i % q.hooks.length]! : '', caption: captionOf(song, artist, plan),
         lyrics: !synced ? 'none' : q.lyrics === 'mix' ? MIXED.lyrics[n % MIXED.lyrics.length]! : q.lyrics, look: q.look === 'mix' ? MIXED.look[n % MIXED.look.length]! : q.look });
       await queue(s!, c); ids.push(s!.id);
     }
@@ -195,8 +195,9 @@ export const shortHandler: Handler = {
 export const SHORT_FORMATS: Record<string, string> = { instagram: 'reel', facebook: 'reel', tiktok: 'draft', youtube: 'short' };
 const HOURS = [[19], [13, 19], [12, 16, 20], [10, 13, 17, 20], [9, 12, 15, 18, 21]];
 
-/** Reparte los aprobados por el calendario. Pulsar «Programar» es la aprobación de una persona; cada red valida el vídeo con sus normas. */
-export async function scheduleShorts(artistId: string, q: { ids: string[]; accountIds: string[]; from: string; perDay: number; everyDays: number; hour?: number }) {
+export interface Written { title: string; caption: string; hashtags: string[] }
+/** Reparte los aprobados por el calendario. Pulsar «Programar» es la aprobación de una persona; si lo hace el piloto automático (`ai`), manda el modo de aprobación del artista. Cada red valida el vídeo con sus normas. */
+export async function scheduleShorts(artistId: string, q: { ids: string[]; accountIds: string[]; from: string; perDay: number; everyDays: number; hour?: number }, ai?: { write?(assetId: string, targets: { platform: string; format: string }[]): Promise<Record<string, Written | undefined>> }) {
   const artist = await one('SELECT * FROM artists WHERE id=$1', [artistId]); if (artist?.status !== 'active') throw new UserError('Primero aprueba este artista.', 409);
   const accounts = await rows(`SELECT * FROM social_accounts WHERE artist_id=$1 AND id=ANY($2::uuid[]) AND status='connected'`, [artistId, q.accountIds]); if (accounts.length !== new Set(q.accountIds).size) throw new UserError('Alguna cuenta no está conectada.', 409);
   const known = await bestHours(artistId), hours = q.perDay === 1 && q.hour !== undefined ? [q.hour] : (known && known.length >= q.perDay ? known.slice(0, q.perDay) : HOURS[q.perDay - 1]!).toSorted((a, b) => a - b);
@@ -212,9 +213,9 @@ export async function scheduleShorts(artistId: string, q: { ids: string[]; accou
     for (const s of spread(list)) {
       const open = []; for (const x of accounts) if (!(await one(`SELECT 1 FROM post_assets p JOIN post_targets t ON t.post_id=p.post_id WHERE p.asset_id=$1 AND t.account_id=$2 AND t.status<>'canceled'`, [s.asset_id, x.id]))) open.push(x);
       if (!open.length) { skipped.push(`${s.song} ${clock(s.from_ms)}: ya estaba programado.`); continue; }
-      at ??= next(); let ok = false;
+      at ??= next(); let ok = false; const texts = await ai?.write?.(s.asset_id, open.map((x) => ({ platform: x.platform, format: SHORT_FORMATS[x.platform]! }))) ?? {};
       for (const x of open) try {
-        await createPost({ artistId, songId: s.song_id, brief: 'Vídeo para redes', assetIds: [s.asset_id], targets: [{ accountId: x.id, format: SHORT_FORMATS[x.platform]!, title: connector(x.platform).titleMax ? `${s.song} · ${artist.name}`.replace(/[<>]/g, '').slice(0, 100) : '', caption: s.caption, scheduledAt: at.toISOString() }] }, 'user', 'schedule'); ok = true;
+        await createPost({ artistId, songId: s.song_id, brief: 'Vídeo para redes', assetIds: [s.asset_id], targets: [{ accountId: x.id, format: SHORT_FORMATS[x.platform]!, title: connector(x.platform).titleMax ? `${s.song} · ${artist.name}`.replace(/[<>]/g, '').slice(0, 100) : '', caption: s.caption, scheduledAt: at.toISOString(), ...texts[x.platform] }] }, ai ? 'ai' : 'user', ai ? 'propose' : 'schedule'); ok = true;
       } catch (e) { if (!(e instanceof UserError)) throw e; skipped.push(e.message); }
       if (ok) { made.push({ id: s.id, at: at.toISOString() }); at = null; }
     }

@@ -8,7 +8,12 @@ services:
       DATABASE_URL: postgres://empire:${POSTGRES_PASSWORD:?}@db:5432/empire
       PUBLIC_URL: https://${DOMAIN:?}
       TRUST_PROXY: loopback, uniquelocal
-    volumes: [media:/data/media]
+      BACKUP_DIR: /backups
+    volumes: ["media:/data/media", "backups:/backups:ro"]
+    logging: &logs { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+    healthcheck: { test: [CMD, node, -e, "fetch('http://localhost:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"], interval: 30s, timeout: 5s, start_period: 30s }
+    # Deja memoria libre para la base de datos aunque se esté montando un vídeo.
+    mem_limit: ${APP_MEMORY:-10g}
     depends_on: { db: { condition: service_healthy } }
   db:
     image: postgres:16
@@ -16,6 +21,20 @@ services:
     environment: { POSTGRES_USER: empire, POSTGRES_DB: empire, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?}" }
     volumes: [db:/var/lib/postgresql/data]
     healthcheck: { test: [CMD, pg_isready, -U, empire], interval: 5s, retries: 20 }
+    logging: *logs
+  # Copia cada noche. Llévala además fuera del servidor (docs/DESPLIEGUE.md).
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    entrypoint: [/ops/entrypoint.sh]
+    command: []
+    environment:
+      DATABASE_URL: postgres://empire:${POSTGRES_PASSWORD:?}@db:5432/empire
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes: ["media:/data/media", "backups:/backups", "./ops:/ops:ro"]
+    logging: *logs
+    depends_on: { db: { condition: service_healthy }, app: { condition: service_started } } # la aplicación crea primero la carpeta de archivos con su usuario
   # HTTPS automático: imprescindible para OAuth y para que Instagram descargue los vídeos.
   caddy:
     image: caddy:2
@@ -23,4 +42,5 @@ services:
     command: caddy reverse-proxy --from ${DOMAIN:?} --to app:3000
     ports: ["80:80", "443:443"]
     volumes: [caddy:/data]
-volumes: { media: {}, db: {}, caddy: {} }
+    logging: *logs
+volumes: { media: {}, db: {}, backups: {}, caddy: {} }

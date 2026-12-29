@@ -39,14 +39,24 @@ export const metricsHandler: Handler = {
 };
 
 /** También mantiene viva la conexión: accessToken renueva el token si se acerca su caducidad. */
-export const accountSyncHandler: Handler = {
-  async run(job) {
-    const id = job.payload.accountId;
-    const { token, account } = await accessToken(id);
-    const f = await guardAuth(id, () => connector(account.platform).followers(token, account.external_id));
-    await db().query('INSERT INTO account_snapshots(account_id,followers,raw) VALUES($1,$2,$3)', [id, f.followers, JSON.stringify(f.raw ?? null)]);
-  },
-};
+async function syncAccount(id: string) {
+  const { token, account } = await accessToken(id);
+  const f = await guardAuth(id, () => connector(account.platform).followers(token, account.external_id));
+  await db().query('INSERT INTO account_snapshots(account_id,followers,raw) VALUES($1,$2,$3)', [id, f.followers, JSON.stringify(f.raw ?? null)]);
+  return f.followers;
+}
+export const accountSyncHandler: Handler = { async run(job) { await syncAccount(job.payload.accountId); } };
+/** Comprueba de verdad la conexión preguntando a la red, sin publicar nada. */
+export async function checkAccount(id: string) { return { ok: true, followers: await syncAccount(id) }; }
+
+/** Todos los artistas y sus redes de un vistazo. */
+export const overview = () => rows(`SELECT a.id, a.name, a.origin, a.approval_mode, coalesce(u.enabled,false) AS autopilot,
+    coalesce((SELECT json_agg(json_build_object('id',s.id,'platform',s.platform,'username',s.username,'status',s.status,'followers',(SELECT followers FROM account_snapshots WHERE account_id=s.id ORDER BY captured_at DESC LIMIT 1),
+      'change',(SELECT followers FROM account_snapshots WHERE account_id=s.id ORDER BY captured_at DESC LIMIT 1)-(SELECT followers FROM account_snapshots WHERE account_id=s.id AND captured_at<now()-interval '7 days' ORDER BY captured_at DESC LIMIT 1)) ORDER BY s.platform) FROM social_accounts s WHERE s.artist_id=a.id AND s.status<>'disconnected'),'[]') AS accounts,
+    count(t.id) FILTER (WHERE t.status='pending_approval')::int AS pending, count(t.id) FILTER (WHERE t.status='scheduled')::int AS scheduled, count(t.id) FILTER (WHERE t.status IN ('failed','uncertain'))::int AS problems,
+    count(t.id) FILTER (WHERE t.status='published' AND t.published_at>now()-interval '7 days')::int AS published_7d, min(t.scheduled_at) FILTER (WHERE t.status='scheduled') AS next_at,
+    (SELECT sum(m.views)::bigint FROM post_targets x JOIN posts y ON y.id=x.post_id JOIN LATERAL (SELECT views FROM metric_snapshots WHERE target_id=x.id ORDER BY captured_at DESC LIMIT 1) m ON true WHERE y.artist_id=a.id AND x.published_at>now()-interval '30 days') AS views_30d
+  FROM artists a LEFT JOIN autopilots u ON u.artist_id=a.id LEFT JOIN posts p ON p.artist_id=a.id LEFT JOIN post_targets t ON t.post_id=p.id WHERE a.status='active' GROUP BY a.id, u.enabled ORDER BY a.name`);
 
 const LATEST = `
   SELECT t.id, t.format, t.title, t.caption, t.published_at, t.external_url, s.platform, s.username, p.artist_id, a.name AS artist, a.timezone,

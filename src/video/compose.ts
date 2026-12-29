@@ -65,7 +65,7 @@ const X264 = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-vid
 /** Cada escena se guarda ya montada: al repetir el montaje solo se rehace lo que ha cambiado. */
 async function segment(s: Segment, W: number, H: number, look: Look, draft: boolean): Promise<string> {
   const vf = filters(s, W, H, look), input = s.kind === 'image' ? ['-loop', '1', '-framerate', String(FPS), '-i', mediaPath(s.file!)] : s.kind === 'video' ? ['-ss', Math.max(0, s.from).toFixed(3), '-i', mediaPath(s.file!)] : ['-f', 'lavfi', '-i', `color=0x1d1a16:s=${W}x${H}:r=${FPS}`];
-  const args = [...input, '-an', '-vf', vf, '-frames:v', String(s.frames), ...X264, ...(draft ? ['-preset', 'ultrafast', '-crf', '26'] : ['-preset', 'veryfast', '-crf', '16'])];
+  const args = [...input, '-an', '-vf', vf, '-frames:v', String(s.frames), ...X264, ...(draft ? ['-preset', 'ultrafast', '-crf', '26'] : ['-preset', config.videoFast ? 'ultrafast' : 'veryfast', '-crf', '16'])];
   const name = `${createHash('sha1').update(JSON.stringify(args)).digest('hex')}.mp4`, file = path.join(cacheDir(), name);
   if (await fsp.stat(file).then(() => fsp.utimes(file, new Date(), new Date()), () => null) !== null) return name;
   const tmp = path.join(cacheDir(), `${randomUUID()}.tmp.mp4`);
@@ -141,7 +141,7 @@ export async function compose(m: Montage): Promise<string> {
     if (m.ass) await fsp.writeFile(path.join(dir, ass), m.ass);
     // Se ejecuta dentro de la carpeta para usar nombres simples: los filtros interpretan «:» y las comillas de las rutas.
     await run('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-ss', m.from.toFixed(3), '-t', length.toFixed(3), '-i', mediaPath(m.audio.file), '-map', '0:v:0', '-map', '1:a:0',
-      ...(m.ass ? ['-vf', `ass=${ass}`, ...X264, ...(m.draft ? ['-preset', 'ultrafast', '-crf', '26'] : ['-preset', 'medium', '-crf', '18'])] : ['-c:v', 'copy']),
+      ...(m.ass ? ['-vf', `ass=${ass}`, ...X264, ...(m.draft ? ['-preset', 'ultrafast', '-crf', '26'] : ['-preset', config.videoFast ? 'ultrafast' : 'medium', '-crf', '18'])] : ['-c:v', 'copy']),
       ...(m.excerpt ? ['-af', `afade=t=in:d=0.1,afade=t=out:st=${Math.max(0, length - 0.6).toFixed(2)}:d=0.6`] : []), '-c:a', 'aac', '-b:a', m.draft ? '192k' : '320k', '-movflags', '+faststart', out], { cwd: dir, timeout: 60 * 60_000 });
     return path.join(dir, out);
   } catch (e) { await fsp.rm(path.join(dir, out), { force: true }); throw e; } finally { for (const f of [list, ass]) await fsp.rm(path.join(dir, f), { force: true }); }

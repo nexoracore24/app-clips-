@@ -12,7 +12,7 @@ import { createShorts, editShort, listShorts, MAX_SHORTS, reviewShorts, schedule
 import { attachVoice, editSong, prepareVoice, voiceToolsConfigured } from './song.ts';
 
 const id = z.uuid(), Id = z.object({ id });
-const Model = z.string().max(100).regex(/^[\w-]+:[\w.-]+$/), Format = z.enum(['16:9', '9:16']), ms = z.number().int().min(0).max(3600_000);
+const Model = z.string().max(100).regex(/^[\w-]+:[\w./-]+$/), Format = z.enum(['16:9', '9:16']), ms = z.number().int().min(0).max(3600_000);
 const settings = { pace: z.enum(['slow', 'medium', 'fast']), sing: z.number().int().min(0).max(40), animate: z.number().int().min(0).max(40), director: z.enum(['ai', 'template']),
   look: z.enum(Object.keys(LOOKS) as [keyof typeof LOOKS]), lyrics: z.boolean(), title: z.boolean(), hd: z.boolean() };
 const Settings = z.object({ pace: settings.pace.default('medium'), sing: settings.sing.default(0), animate: settings.animate.default(0), director: settings.director.default('template'), look: settings.look.default('none'), lyrics: settings.lyrics.default(false), title: settings.title.default(true), hd: settings.hd.default(false) });
