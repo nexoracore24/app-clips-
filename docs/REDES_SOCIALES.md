@@ -6,7 +6,7 @@ La dirección de retorno de cada red es `https://TU-DOMINIO/oauth/RED/callback` 
 
 ## Instagram
 - Crea una app en developers.facebook.com con el producto Instagram («API with Instagram Login»). Variables: `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`.
-- Permisos: `instagram_business_basic`, `instagram_business_content_publish`, `instagram_business_manage_insights`.
+- Permisos: `instagram_business_basic`, `instagram_business_content_publish`, `instagram_business_manage_insights`, `instagram_business_manage_comments`.
 - Cuentas propias: añádelas como evaluadores. Cuentas de terceros: App Review.
 - Cupo: la documentación dice 100 en una página y 50 en otras. La app pregunta a Instagram el cupo real de cada cuenta.
 - Instagram descarga los archivos de tu servidor: necesita HTTPS público.
@@ -14,7 +14,7 @@ La dirección de retorno de cada red es `https://TU-DOMINIO/oauth/RED/callback` 
 
 ## Facebook
 - App con Facebook Login. Variables: `META_APP_ID`, `META_APP_SECRET`.
-- Permisos: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `read_insights`.
+- Permisos: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `read_insights`, `pages_read_user_content`, `pages_manage_engagement`.
 - Solo páginas. Máximo 30 reels por API en 24 h. ⚠ Duración de 3 a 90 s.
 - ⚠ El campo `views` de los reels: Meta está cambiando estas métricas.
 - [Reels](https://developers.facebook.com/documentation/video-api/guides/reels-publishing) · [Graph API v25](https://developers.facebook.com/blog/post/2026/02/18/introducing-graph-api-v25-and-marketing-api-v25/)
