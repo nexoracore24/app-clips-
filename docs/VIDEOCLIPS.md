@@ -52,13 +52,17 @@ Sin ElevenLabs también se puede: sube la voz sola y la letra en LRC.
 
 | Proveedor | Clave | Para qué |
 |---|---|---|
-| ElevenLabs | `ELEVENLABS_API_KEY`, plan de pago | Separar la voz, colocar la letra, cantar desde imagen (`creatify-aurora-2`) o sobre vídeo (`eleven_lipsync_v1`) y animar (`veo-3.1`) |
+| ElevenLabs | `ELEVENLABS_API_KEY`: voz y letra con Creator; vídeo por API, solo con Pro o superior | Separar la voz, colocar la letra, cantar desde imagen (`creatify-aurora-2`) o sobre vídeo (`eleven_lipsync_v1`) y animar (`veo-3.1`) |
 | Google Veo | `GEMINI_API_KEY` | Animar |
 | Runway | `RUNWAYML_API_SECRET` | Animar |
 
 `VIDEO_MODEL` y `LIPSYNC_MODEL` fijan otro como `proveedor:modelo`. Para añadir uno se escribe un `VideoProvider` (`src/video/providers/types.ts`) y se registra en `registry.ts`.
 
-⚠ **Sin probar con claves reales.** Los conectores se prueban contra respuestas simuladas. Los de Veo y Runway se escribieron a partir de sus SDK oficiales, porque su documentación no era accesible desde aquí; la documentación pública de Veo describe de otra forma el envío de la primera imagen, así que es lo primero que hay que comprobar. La medida de labios se ha validado con bocas animadas por nosotros, no con una toma generada.
+La clave de ElevenLabs necesita estos permisos: generación de música (separa la voz), alineación forzada, voz a texto, generación de imágenes y vídeo, y sincronización labial con escritura.
+
+**Probado de verdad (29-12-2026, plan Creator):** separar la voz de una canción de 4:54 (unos 6.400 créditos) y colocar sus 57 frases. El vídeo por API se rechazó con `paid_plan_required`: exige Pro.
+
+⚠ **Sin probar con claves reales:** la generación de vídeo de los tres proveedores. Los conectores de Veo y Runway siguen sus SDK oficiales, porque su documentación no era accesible desde aquí; la documentación pública de Veo describe de otra forma el envío de la primera imagen, así que es lo primero que hay que comprobar. La medida de labios se ha validado con bocas animadas por nosotros, no con una toma generada.
 
 ## Gasto
 

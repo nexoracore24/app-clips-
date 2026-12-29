@@ -3,7 +3,7 @@ import { call, download } from '../../core/http.ts';
 import { blocked, imageError } from '../../visual/providers/shared.ts';
 import { MAX_VIDEO, type VideoProvider } from './types.ts';
 
-// POST/GET /v1/flows/video y /v1/lipsync, según https://api.elevenlabs.io/openapi.json. Exige un plan de pago.
+// POST/GET /v1/flows/video y /v1/lipsync, según https://api.elevenlabs.io/openapi.json. El vídeo exige el plan Pro.
 const ROOT = 'https://api.elevenlabs.io/v1', API = `${ROOT}/flows/video`;
 const key = () => process.env.ELEVENLABS_API_KEY;
 

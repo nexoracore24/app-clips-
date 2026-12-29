@@ -59,6 +59,6 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 
 ## Siguiente fase propuesta
 
-1. Poner la clave de ElevenLabs con plan de pago y hacer una escena cantada con una canción y un artista reales.
+1. Hacer una escena cantada con ElevenLabs (por API exige el plan Pro) con una canción y un artista reales.
 2. Conectar cuentas reales y hacer la primera publicación en cada red.
 3. Música y voz.
