@@ -149,7 +149,21 @@ export function envelope(x: Float32Array, fps: number): number[] {
 }
 
 /**
- * Compara la apertura de la boca con el volumen de la voz. Retraso positivo = la boca llega tarde.
+ * Lo abierta que suena la vocal, `fps` valores por segundo: en «a» y «o» la energía sube a la zona de 600-1400 Hz; en «i», «u», «m» o «p» se queda en los graves.
+ * En canto fuerte y sostenido describe la boca mejor que el volumen (comprobado con una toma real).
+ */
+export function vowels(x: Float32Array, fps: number): number[] {
+  const win = Float64Array.from({ length: SIZE }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / SIZE)), hz = RATE / SIZE, mid: number[] = [], low: number[] = [];
+  for (let i = 0; i < Math.floor(x.length / (RATE / fps)); i++) {
+    const c = Math.floor((i + 0.5) * RATE / fps) - SIZE / 2, re = new Float64Array(SIZE), im = new Float64Array(SIZE); for (let k = 0; k < SIZE; k++) re[k] = (x[c + k] ?? 0) * win[k]!;
+    fft(re, im); const band = (a: number, b: number) => { let t = 0; for (let k = Math.ceil(a / hz); k * hz < b; k++) t += re[k]! ** 2 + im[k]! ** 2; return Math.sqrt(t); };
+    mid.push(band(600, 1400)); low.push(band(150, 500));
+  }
+  const floor = 0.05 * Math.max(1e-9, ...mid, ...low); return mid.map((m, i) => m / (low[i]! + floor));
+}
+
+/**
+ * Compara la apertura de la boca con la voz (`envelope` o `vowels`). Retraso positivo = la boca llega tarde.
  * Es una medida orientativa: detecta labios quietos o desplazados, no si cada sílaba tiene la forma correcta.
  */
 export function compareLips(mouth: (number | null)[], voice: number[], fps: number, reach = 0.4): { score: number; lagMs: number; atZero: number } | null {

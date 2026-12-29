@@ -24,7 +24,7 @@ Cada escena es de un tipo:
 - **La voz se envía sola.** Con la mezcla completa, la batería también mueve la boca.
 - **La voz separada se comprueba con la mezcla.** Si llega desplazada se corrige, y si es de otra canción se rechaza.
 - **Solo se canta donde se canta.** Un plano cantado exige que la voz suene en buena parte de la escena. La IA tampoco puede saltárselo.
-- **Se mide el resultado.** Se compara la apertura de la boca, 25 veces por segundo, con la fuerza de la voz:
+- **Se mide el resultado.** Se compara la apertura de la boca, 25 veces por segundo, con la fuerza de la voz y con lo abierta que suena la vocal, y cuenta la que mejor encaje:
 
 | Aviso | Significado |
 |---|---|
@@ -38,7 +38,7 @@ Cada escena es de un tipo:
 - El sonido final es siempre tu canción, nunca el audio de la toma.
 - Mover un corte no rompe la sincronía. Si la escena crece más que la toma, se pide otra.
 
-La medida orienta y no sustituye al oído: sabe si la boca se abre cuando hay voz, no si pronuncia bien cada sílaba.
+La medida orienta y no sustituye al oído: sabe si la boca se abre cuando toca, no si pronuncia bien cada sílaba. Comparando una toma real con 208 trozos equivocados de la misma canción, un 10 % también habría pasado por bueno.
 
 ## Letra
 
@@ -62,7 +62,9 @@ La clave de ElevenLabs necesita estos permisos: generación de música (separa l
 
 **Probado de verdad (29-12-2026, plan Creator):** separar la voz de una canción de 4:54 (unos 6.400 créditos) y colocar sus 57 frases. El vídeo por API se rechazó con `paid_plan_required`: exige Pro.
 
-⚠ **Sin probar con claves reales:** la generación de vídeo de los tres proveedores. Los conectores de Veo y Runway siguen sus SDK oficiales, porque su documentación no era accesible desde aquí; la documentación pública de Veo describe de otra forma el envío de la primera imagen, así que es lo primero que hay que comprobar. La medida de labios se ha validado con bocas animadas por nosotros, no con una toma generada.
+Una toma cantada de 5,7 s con `creatify-aurora-2`, hecha desde la web de ElevenLabs con la misma foto y la misma voz que envía la aplicación, quedó en sincronía (0,47; 24 ms) y costó 1.487 créditos con un 50 % de descuento. La API de ese modelo no admite descripción ni correcciones escritas; la web, sí.
+
+⚠ **Sin probar con claves reales:** la generación de vídeo desde la propia aplicación. Los conectores de Veo y Runway siguen sus SDK oficiales, porque su documentación no era accesible desde aquí; la documentación pública de Veo describe de otra forma el envío de la primera imagen, así que es lo primero que hay que comprobar.
 
 ## Gasto
 

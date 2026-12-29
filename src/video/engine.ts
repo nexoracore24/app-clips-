@@ -305,8 +305,8 @@ export const SYNC_OK = 0.4, SYNC_BAD = 0.2;
 /** Mide si la boca sigue a la voz y, si va adelantada o retrasada con claridad, cuánto hay que corregir. */
 async function verifyLips(a: Asset, vocals: Asset, from: number): Promise<{ check: string; score: number | null; lagMs: number | null; offsetMs: number }> {
   try {
-    const seconds = (a.duration_ms ?? 0) / 1000, [mouth, env] = await Promise.all([faces.mouth(a.file, LIP_FPS), audioTask<number[]>({ task: 'envelope', file: mediaPath(vocals.file), from: Math.max(0, from), seconds: seconds + Math.min(0, from), fps: LIP_FPS })]);
-    const quiet = Array<number>(Math.round(Math.max(0, -from) * LIP_FPS)).fill(0), r = compareLips(mouth, [...quiet, ...env], LIP_FPS);
+    const seconds = (a.duration_ms ?? 0) / 1000, [mouth, env] = await Promise.all([faces.mouth(a.file, LIP_FPS), audioTask<number[][]>({ task: 'envelope', file: mediaPath(vocals.file), from: Math.max(0, from), seconds: seconds + Math.min(0, from), fps: LIP_FPS })]);
+    const quiet = Array<number>(Math.round(Math.max(0, -from) * LIP_FPS)).fill(0), r = env.map((v) => compareLips(mouth, [...quiet, ...v], LIP_FPS)).reduce((a, b) => b && (!a || b.score > a.score) ? b : a);
     if (!r) return { check: 'unavailable', score: null, lagMs: null, offsetMs: 0 };
     const fix = Math.abs(r.lagMs) >= 40 && r.score >= SYNC_OK && r.score - r.atZero > 0.05;
     return { check: r.score >= SYNC_OK ? (fix ? 'corrected' : 'ok') : r.score >= SYNC_BAD ? 'doubtful' : 'bad', score: r.score, lagMs: r.lagMs, offsetMs: fix ? r.lagMs : 0 };

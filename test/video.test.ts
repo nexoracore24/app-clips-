@@ -9,7 +9,7 @@ const { buildServer } = await import('../src/api/server.ts');
 const { closeDb, db, one, rows } = await import('../src/core/db.ts');
 const { ingest, mediaPath } = await import('../src/core/media.ts');
 const { llm } = await import('../src/artists/ai.ts');
-const { analyze, compareLips, RATE } = await import('../src/video/audio.ts');
+const { analyze, compareLips, RATE, vowels } = await import('../src/video/audio.ts');
 const { cuts } = await import('../src/video/plan.ts');
 const { parseLrc, toLines, unzip } = await import('../src/video/song.ts');
 const { takeStart } = await import('../src/video/engine.ts');
@@ -101,6 +101,9 @@ test('La medida de labios encuentra el retraso y no se deja engañar por una boc
   const v = Array.from({ length: 150 }, (_, i) => mouthAt(i / 25)), m = Array.from({ length: 150 }, (_, i) => 0.05 + 0.2 * mouthAt(i / 25 - 0.2));
   const r = compareLips(m, v, 25)!; assert.ok(r.score > 0.9 && Math.abs(r.lagMs - 200) <= 20, JSON.stringify(r));
   assert.equal(compareLips(m.map(() => 0.05), v, 25)!.score, 0);
+  // Mismo volumen todo el rato: «a» (energía en 800 Hz) e «i» (en 300 Hz) alternas.
+  const open = Float32Array.from({ length: RATE * 4 }, (_, i) => 0.3 * Math.sin(2 * Math.PI * (Math.floor(i / RATE * 2) % 2 ? 800 : 300) * i / RATE)), w = vowels(open, 25);
+  assert.ok(w[18]! > 5 * w[6]!); assert.ok(compareLips(w.map((x) => x > 1 ? 0.6 : 0.2), w, 25)!.score > 0.9);
   assert.equal(compareLips(m.map(() => null), v, 25), null);
 });
 
@@ -111,6 +114,8 @@ test('Letra: LRC, alineación palabra por palabra y subtítulos', () => {
   const t = toLines(LYRICS, spoken(8)); assert.deepEqual(t.map((x) => [x.text, x.start, x.end]), [['Luna de papel', 8, 10.8], ['que no se apaga', 11, 14.8], ['baila conmigo hoy', 15, 17.8]]);
   const s = subtitles({ w: 1920, h: 1080, from: 0, to: 24, lines: [{ ...t[0]!, words: [{ text: '{\\b1}Luna', start: 8, end: 9 }] }], title: null });
   assert.match(s, /\{\\k25\}\{\\kf100\}b1Luna/); assert.match(s, /0:00:07\.75/);
+  const u = subtitles({ w: 1080, h: 1920, from: 8, to: 13, lines: t, title: { artist: 'Ayra', song: 'Luna' } });
+  assert.match(u, /an7\\pos\(86,173\)\}Luna/); assert.ok(u.includes(',Letra,'), 'el rótulo no tapa la letra');
   assert.deepEqual(unzip(zip({ 'vocals.mp3': Buffer.from('hola') })).map((f) => [f.name, f.data.toString()]), [['vocals.mp3', 'hola']]);
 });
 
