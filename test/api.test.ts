@@ -107,7 +107,7 @@ test('ChatGPT: petición oficial con esquema estricto e imagen; sin saldo, recha
     network(() => answer([{ type: 'output_text', text: '{"title":"Luna","lines":["a"]}' }])); assert.deepEqual(await ask(), { title: 'Luna', lines: ['a'] });
     const c = calls[0]!, f = c.body.text.format; assert.equal(c.url.href, 'https://api.openai.com/v1/responses'); assert.equal(c.headers.get('authorization'), 'Bearer o');
     assert.equal(f.strict, true); assert.deepEqual(f.schema.required, ['title', 'lines']); assert.equal(f.schema.additionalProperties, false); assert.equal(c.body.input[0].content[0].image_url, 'data:image/jpeg;base64,QUJD'); assert.equal(c.body.store, false);
-    network(() => json({ error: { code: 'insufficient_quota', message: 'x' } }, 429)); await assert.rejects(ask(), /saldo/);
+    network(() => json({ error: { code: 'credit_balance_exhausted', type: 'insufficient_quota', message: 'x' } }, 429)); await assert.rejects(ask(), /saldo/);
     network(() => answer([{ type: 'refusal', refusal: 'no' }])); await assert.rejects(ask(), /rechazado/);
     network(() => answer([{ type: 'output_text', text: '{"title":"Lu' }], 'incomplete')); await assert.rejects(ask(), /no completó/);
   } finally { delete process.env.ANTHROPIC_API_KEY; delete process.env.OPENAI_API_KEY; delete process.env.AI_PROVIDER; }

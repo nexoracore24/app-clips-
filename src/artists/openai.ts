@@ -18,7 +18,7 @@ export async function askOpenai<T extends z.ZodType>(schema: T, system: string, 
   if (!r.ok) {
     const code = r.body?.error?.code ?? '', message = String(r.body?.error?.message ?? '').slice(0, 300);
     if (r.status === 401 || r.status === 403) throw new PlatformError('permanent', 'ai_auth', 'OpenAI no acepta la clave (OPENAI_API_KEY) o le falta permiso.');
-    if (code === 'insufficient_quota') throw new PlatformError('permanent', 'ai_quota', 'La cuenta de OpenAI no tiene saldo. La suscripción de ChatGPT no lo incluye: se añade en platform.openai.com.');
+    if ([code, r.body?.error?.type].includes('insufficient_quota')) throw new PlatformError('permanent', 'ai_quota', 'La cuenta de OpenAI no tiene saldo. La suscripción de ChatGPT no lo incluye: se añade en platform.openai.com.');
     if (r.status === 429) throw new PlatformError('transient', 'ai_limit', 'La IA está al límite de peticiones. Prueba en un minuto.');
     if (r.status < 500) throw new PlatformError('permanent', 'ai_request', `OpenAI rechazó la petición: ${message}`);
     throw new PlatformError('transient', 'ai_error', 'La IA no respondió correctamente. Inténtalo otra vez.');
