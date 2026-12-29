@@ -29,7 +29,7 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 | Agentes | Director, compositor, crítico y community manager | ChatGPT real. El analista espera a tener datos reales |
 | Videoclips | Guion al ritmo, montaje 16:9 y 9:16, letra en pantalla, borradores | Canción real; montaje de 4:54 |
 | Editor propio | Cortes, dividir y unir, cámara, transiciones, color y texto por escena, vídeo propio | Pruebas automáticas con montaje real de FFmpeg |
-| Viral Clip Factory | Clips en serie desde la canción, con gancho, letra y calendario, sin coste | Canción real |
+| Viral Clip Factory | Clips en serie desde la canción, con gancho, letra y calendario, sin coste | Canción real. También con una sola foto en cada vídeo |
 | Textos para redes | Uno distinto por red, con título y hashtags | ChatGPT real, cuatro redes |
 | Respuestas a comentarios | Propuesta de la IA; envía siempre una persona | ChatGPT real, incluido un comentario trampa |
 | Costes | Registro de cada gasto y límite mensual para toda la app | Gasto real de ChatGPT apuntado |

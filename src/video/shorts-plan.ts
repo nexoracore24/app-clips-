@@ -107,7 +107,7 @@ export function shoot(m: Material, w: Moment, rnd: () => number, used: Map<strin
  * Hasta `count` vídeos distintos entre sí y de los que ya existen. Puede devolver menos:
  * cuando el material no da para otro sin repetirse, es mejor decirlo que llenar las redes de copias.
  */
-export function planShorts(m: Material, q: { count: number; length: Length; seed: number; before?: Plan[]; only?: Moment }): Plan[] {
+export function planShorts(m: Material, q: { count: number; length: Length; seed: number; before?: Plan[]; only?: Moment; /** Cada vídeo usa una sola imagen, repartidas por igual. */ solo?: boolean }): Plan[] {
   const rnd = random(q.seed), made: Plan[] = [], before = q.before ?? [], used = new Map<string, number>();
   const note = (p: Plan) => p.shots.forEach((s, i) => { const k = s.kind === 'image' ? `${s.assetId}:${s.zoom}` : `${s.assetId}@${Math.floor(s.atMs / 4000)}`; used.set(k, (used.get(k) ?? 0) + (i ? 0.5 : 2)); });
   before.slice(0, 60).forEach(note);
@@ -117,9 +117,10 @@ export function planShorts(m: Material, q: { count: number; length: Length; seed
     const all = [...made, ...before], own = pool(cycle[i % cycle.length]!), list = own.length ? own : q.length === 'mix' ? pool('mix') : [];
     const ranked = list.map((w) => { const o = all.map((p) => overlap(p, w) / Math.min(w.to - w.from, p.to - p.from)); return { w, v: w.score - 0.9 * Math.max(0, ...o) - 0.3 * Math.min(4, o.filter((x) => x > 0.5).length) + rnd() * 0.05 }; }).sort((x, y) => y.v - x.v).slice(0, 25);
     let found: Plan | null = null;
-    for (const { w } of ranked) {
-      for (let k = 0; k < 8 && !found; k++) { const p = { from: w.from, to: w.to, shots: shoot(m, w, rnd, used) }; if (all.every((o) => alike(p, o) <= TOO_ALIKE)) found = p; }
-      if (found) break;
+    const uses = (id: string) => all.filter((p) => p.shots.every((s) => s.assetId === id)).length;
+    const sets = q.solo ? m.stills.map((s) => ({ s, n: uses(s.id) })).sort((a, b) => a.n - b.n).map(({ s }) => ({ ...m, stills: [s], anchors: [], loose: [] })) : [m];
+    search: for (const set of sets) for (const { w } of ranked) for (let k = 0; k < 8; k++) {
+      const p = { from: w.from, to: w.to, shots: shoot(set, w, rnd, used) }; if (all.every((o) => alike(p, o) <= TOO_ALIKE)) { found = p; break search; }
     }
     if (!found) break;
     made.push(found); note(found);

@@ -193,6 +193,7 @@ const pages = {
     return html`<h1>Vídeos para redes de ${a.name}</h1>
       <form class="card" data-submit="newShorts" data-id="${a.id}">
         <div class="row"><label class="grow">Canción<select name="songId" data-change="shortSong">${audio.map((s) => html`<option value="${s.id}" ${s.id === song.id ? 'selected' : ''}>${s.title}</option>`)}</select></label><label style="width:110px">Cuántos<input type="number" name="count" value="6" min="1" max="${V.maxShorts}" required></label></div>
+        <label>Fotos<select name="solo"><option value="">Mezclar varias en cada vídeo</option><option value="1">Una sola foto en cada vídeo</option></select></label>
         <p class="small">La app busca los mejores momentos, cambia los planos en cada vídeo y pone la letra. No cuesta nada y no publica nada sin ti.</p>
         <p class="small mute">Tiene ${m.images} ${m.images === 1 ? 'imagen aprobada' : 'imágenes aprobadas'}${m.singing > 0 && `, ${m.singing} ${m.singing === 1 ? 'momento' : 'momentos'} en que canta a cámara (${m.singingSeconds} s)`}${m.animated > 0 && ` y ${m.animated} ${m.animated === 1 ? 'toma animada' : 'tomas animadas'}`}. Cuantas más haya, más vídeos distintos salen.</p>
         ${!can && html`<div class="note"><b>Faltan imágenes</b><p><a href="#imagen">Crea o aprueba imágenes de ${a.name}</a> y vuelve.</p></div>`}
@@ -202,6 +203,7 @@ const pages = {
           <div class="row"><label class="grow">Letra<select name="lyrics" ${m.synced ? '' : 'disabled'}><option value="mix">Va cambiando</option>${opts(V.lyricStyles)}</select></label><label class="grow">Color<select name="look"><option value="mix">Va cambiando</option>${opts(V.looks, 'none')}</select></label></div>
           <label>Frases para enganchar al empezar, una por línea<textarea name="hooks" placeholder="Si lo dejas vacío, sale el nombre del artista y de la canción"></textarea></label>
           <label>Texto al final<input name="ending" maxlength="90" placeholder="Ej.: Escúchala completa"></label>
+          ${m.photos.length > 1 && html`<p class="small"><b>Qué fotos usar.</b> Si no marcas ninguna, se usan todas.</p><div class="assets">${m.photos.map((x) => html`<figure><label><img class="thumb" loading="lazy" src="/api/assets/${x.id}/thumb" alt="${x.title}"><input type="checkbox" name="image" value="${x.id}"> <span class="small">${x.title}</span></label></figure>`)}</div>`}
           ${m.videos.length > 0 && html`<p class="small"><b>Vídeos tuyos para mezclar.</b> Elige solo los que no muevan la boca: en ellos los labios no seguirían la canción.</p><div class="assets">${m.videos.map((x) => html`<figure><label><img class="thumb" loading="lazy" src="/api/assets/${x.id}/thumb" alt=""><input type="checkbox" name="video" value="${x.id}"> <span class="small">${x.title}</span></label></figure>`)}</div>`}</details>
         <button class="p" style="margin-top:12px" ${can ? '' : 'disabled'}>Crear vídeos</button></form>
       <div id="shorts">${shortsView()}</div>`;
@@ -675,7 +677,7 @@ const submits = {
     location.hash = `#piloto?id=${(await api(`artists/${d.id}/productions`, { kind: 'photo', config, budget: e.budget, rightsConfirmed: true })).id}`; return false;
   },
   async newShorts(f, d) {
-    const r = await api(`artists/${d.id}/shorts`, { songId: f.get('songId'), count: Number(f.get('count')), length: f.get('length'), format: f.get('format'), pace: f.get('pace'), ...(f.get('lyrics') ? { lyrics: f.get('lyrics') } : {}), look: f.get('look'), hooks: f.get('hooks').split('\n').map((x) => x.trim()).filter(Boolean), ending: f.get('ending'), videoIds: f.getAll('video') });
+    const r = await api(`artists/${d.id}/shorts`, { songId: f.get('songId'), count: Number(f.get('count')), length: f.get('length'), format: f.get('format'), pace: f.get('pace'), ...(f.get('lyrics') ? { lyrics: f.get('lyrics') } : {}), look: f.get('look'), hooks: f.get('hooks').split('\n').map((x) => x.trim()).filter(Boolean), ending: f.get('ending'), videoIds: f.getAll('video'), solo: !!f.get('solo'), imageIds: f.getAll('image') });
     toast(r.why ? `Montando ${r.made} de ${r.asked}. ${r.why}` : `Montando ${r.made} ${r.made === 1 ? 'vídeo' : 'vídeos'}.`); document.activeElement?.blur(); await refreshShorts(); return false;
   },
   async short(f, d) { await api(`shorts/${d.id}`, Object.fromEntries(['hook', 'ending', 'lyrics', 'look', 'caption'].map((k) => [k, f.get(k)])), 'PATCH'); toast('Guardado.'); await refreshShorts(); return false; },

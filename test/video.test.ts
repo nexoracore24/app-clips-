@@ -291,6 +291,12 @@ test('Vídeos para redes: con poco material hace menos y no copias; recuerda los
   assert.ok(one.length > 0 && one.length < 30, `${one.length}`); assert.equal(planShorts(poor, { count: 30, length: 'long', seed: 2, before: one }).length, 0);
 });
 
+test('Vídeos para redes: una sola foto en cada vídeo, repartidas por igual y sin copias', () => {
+  const plans = planShorts(material, { count: 8, length: 'mix', seed: 5, solo: true }), n = new Map<string, number>(); assert.equal(plans.length, 8);
+  for (const [i, p] of plans.entries()) { const ids = new Set(p.shots.map((s) => s.assetId)); assert.equal(ids.size, 1); const id = [...ids][0]!; assert.ok(material.stills.some((s) => s.id === id), 'solo fotos'); n.set(id, (n.get(id) ?? 0) + 1); for (const o of plans.slice(i + 1)) assert.ok(alike(p, o) <= TOO_ALIKE); }
+  assert.ok(Math.max(...n.values()) - Math.min(...n.values()) <= 1); assert.equal(n.size, Math.min(8, material.stills.length));
+});
+
 test('El mismo estribillo más adelante se reconoce por sus palabras y sus tiempos', () => {
   const at = (from: number, text: string, gap = 0.5) => toLines(text, text.split(' ').map((t, i) => ({ text: t, start: from + i * gap, end: from + i * gap + 0.4 })))[0]!;
   const chorus = 'Baila conmigo esta noche', L = [at(10, chorus), at(20, 'otra cosa muy distinta'), at(40, '¡baila conmigo esta noche!'), at(60, chorus, 0.8)];

@@ -19,7 +19,7 @@ import { LENGTHS, moments, planShorts, repeats, type Anchor, type Length, type M
 import { analysis, audioTask, songAudio, songById, type Line, type Voice } from './song.ts';
 
 export const MAX_SHORTS = 30;
-export interface ShortSettings { pace: Pace; lyrics: LyricStyle | 'mix'; look: Look | 'mix'; videoIds: string[] }
+export interface ShortSettings { pace: Pace; lyrics: LyricStyle | 'mix'; look: Look | 'mix'; videoIds: string[]; /** Una sola imagen por vídeo. */ solo?: boolean; /** Vacío: todas. */ imageIds?: string[] }
 export interface ShortRequest extends ShortSettings { productionId?: string; songId: string; count: number; length: Length; format: Frame; hooks: string[]; ending: string }
 interface Row { id: string; artist_id: string; song_id: string; format: Frame; from_ms: number; to_ms: number; shots: Shot[]; settings: ShortSettings; lyrics: LyricStyle; look: Look; hook: string; ending: string; caption: string; status: string; version: number; asset_id: string | null }
 
@@ -62,12 +62,12 @@ async function anchorsOf(song: any, format: Frame, duration: number): Promise<An
 }
 
 /** Encuadres que la imagen aguanta sin verse borrosa, y si la boca cerrada llamaría la atención mientras se canta. */
-const framings = (a: Asset, format: Frame, face: Box | null) => { const { w, h } = sizeOf(format); return [1, 1.35, 1.75].flatMap((zoom) => { const c = cover(a.width!, a.height!, w / h, face, zoom); return zoom === 1 || c.w * a.width! >= w * 0.62 ? [{ zoom, mouth: !!face && face.h / c.h > 0.22 }] : []; }); };
+const framings = (a: Asset, format: Frame, face: Box | null, solo = false) => { const { w, h } = sizeOf(format); return (solo ? [1, 1.3, 1.6] : [1, 1.35, 1.75]).flatMap((zoom) => { const c = cover(a.width!, a.height!, w / h, face, zoom); return zoom === 1 || c.w * a.width! >= w * (solo ? 0.45 : 0.62) ? [{ zoom, mouth: !solo && !!face && face.h / c.h > 0.22 }] : []; }); };
 
-async function material(song: any, format: Frame, s: Pick<ShortSettings, 'pace' | 'videoIds'>): Promise<Material> {
-  const a = await analysis(song.id), images = await rows<Asset>(`SELECT * FROM assets WHERE artist_id=$1 AND mime='image/jpeg' AND review='approved' AND derived_from IS NULL AND kind NOT IN ('logo','cover') AND shot IS DISTINCT FROM 'casting' AND least(width,height)>=600
-      ORDER BY (format=$2) IS TRUE DESC, video_ready DESC, created_at DESC LIMIT 40`, [song.artist_id, format]);
-  const stills = []; for (const x of images) { const face = await faceOf(x); stills.push({ id: x.id, framings: framings(x, format, face) }); }
+async function material(song: any, format: Frame, s: Pick<ShortSettings, 'pace' | 'videoIds' | 'solo' | 'imageIds'>): Promise<Material> {
+  const a = await analysis(song.id), images = await rows<Asset>(`SELECT * FROM assets WHERE artist_id=$1 AND mime='image/jpeg' AND review='approved' AND derived_from IS NULL AND kind NOT IN ('logo','cover') AND shot IS DISTINCT FROM 'casting' AND least(width,height)>=600 AND ($3::uuid[] IS NULL OR id=ANY($3::uuid[]))
+      ORDER BY (format=$2) IS TRUE DESC, video_ready DESC, created_at DESC LIMIT 40`, [song.artist_id, format, s.imageIds?.length ? s.imageIds : null]);
+  const stills = []; for (const x of images) { const face = await faceOf(x); stills.push({ id: x.id, framings: framings(x, format, face, s.solo) }); }
   // Las tomas animadas llevan la boca cerrada: sirven en cualquier parte. Los vídeos sueltos, solo si se eligen.
   const loose = await rows(`SELECT a.id, a.duration_ms FROM assets a WHERE a.artist_id=$1 AND a.kind='video' AND a.review='approved' AND (a.id=ANY($2::uuid[]) OR EXISTS(SELECT 1 FROM video_takes t WHERE t.asset_id=a.id AND t.mode='animate' AND t.status='approved')) LIMIT 60`, [song.artist_id, s.videoIds]);
   const anchors = await anchorsOf(song, format, a.duration), tied = new Set(anchors.map((x) => x.assetId));
@@ -81,7 +81,8 @@ export async function shortsMaterial(artistId: string, songId: string, format: F
   const m = await material(song, format, { pace: 'medium', videoIds: [] });
   const loose = await rows(`SELECT id, title, duration_ms FROM assets a WHERE artist_id=$1 AND kind='video' AND review='approved' AND duration_ms>1500 AND NOT EXISTS(SELECT 1 FROM video_renders r WHERE r.asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM shorts s WHERE s.asset_id=a.id)
       AND NOT EXISTS(SELECT 1 FROM video_takes t WHERE t.asset_id=a.id) AND NOT (id=ANY($2::uuid[])) ORDER BY created_at DESC LIMIT 40`, [artistId, m.anchors.map((x) => x.assetId)]);
-  return { images: m.stills.length, animated: m.loose.length, singing: m.anchors.length, singingSeconds: Math.round(m.anchors.reduce((n, x) => n + x.to - x.from, 0)), synced: m.lines.length > 0, voice: m.ranges.length > 0, videos: loose };
+  const photos = await rows('SELECT id, title FROM assets WHERE id=ANY($1::uuid[]) ORDER BY created_at DESC', [m.stills.map((x) => x.id)]);
+  return { images: m.stills.length, photos, animated: m.loose.length, singing: m.anchors.length, singingSeconds: Math.round(m.anchors.reduce((n, x) => n + x.to - x.from, 0)), synced: m.lines.length > 0, voice: m.ranges.length > 0, videos: loose };
 }
 
 // ---------- Crear
@@ -100,12 +101,12 @@ export async function createShorts(artistId: string, q: ShortRequest) {
   const artist = await one('SELECT * FROM artists WHERE id=$1', [artistId]); if (artist?.status !== 'active') throw new UserError('Elige un artista activo.', 409);
   const song = await songById(q.songId); if (song.artist_id !== artistId) throw new UserError('Esa canción no es de este artista.');
   await songAudio(song); const m = await material(song, q.format, q), synced = m.lines.length > 0;
-  if (!m.stills.length && !m.loose.length) throw new UserError('Este artista no tiene imágenes aprobadas para montar vídeos. Súbelas en su ficha o créalas en Imagen.', 409);
+  if (!m.stills.length && (q.solo || !m.loose.length)) throw new UserError('Este artista no tiene imágenes aprobadas para montar vídeos. Súbelas en su ficha o créalas en Imagen.', 409);
   if (!moments(m, LENGTHS[q.length]).length) throw new UserError('La canción no tiene fragmentos de esa duración. Prueba con otra.', 409);
   return tx(async (c) => {
     // Dos peticiones a la vez no pueden elegir los mismos momentos.
     await c.query('SELECT 1 FROM songs WHERE id=$1 FOR UPDATE', [song.id]);
-    const before = await past(song.id), plans = planShorts(m, { count: q.count, length: q.length, seed: before.length * 7919 + 17, before }), settings: ShortSettings = { pace: q.pace, lyrics: q.lyrics, look: q.look, videoIds: q.videoIds }, ids: string[] = [];
+    const before = await past(song.id), plans = planShorts(m, { count: q.count, length: q.length, seed: before.length * 7919 + 17, before, solo: q.solo }), settings: ShortSettings = { pace: q.pace, lyrics: q.lyrics, look: q.look, videoIds: q.videoIds, solo: q.solo, imageIds: q.imageIds }, ids: string[] = [];
     for (const [i, plan] of plans.entries()) {
       const n = before.length + i, s = await save(c, { productionId: q.productionId, artistId, songId: song.id, format: q.format, plan, settings, ending: q.ending, hook: q.hooks.length ? q.hooks[i % q.hooks.length]! : '', caption: captionOf(song, artist, plan),
         lyrics: !synced ? 'none' : q.lyrics === 'mix' ? MIXED.lyrics[n % MIXED.lyrics.length]! : q.lyrics, look: q.look === 'mix' ? MIXED.look[n % MIXED.look.length]! : q.look });
@@ -126,7 +127,7 @@ const usedIn = (assetId: string | null, c?: import('pg').PoolClient) => one(`SEL
 
 /** Cambia textos o aspecto. El pie de la publicación no obliga a montar de nuevo; el resto sí, y vuelve a necesitar aprobación. */
 export async function editShort(id: string, b: { hook?: string; ending?: string; caption?: string; lyrics?: LyricStyle; look?: Look }, again = false) {
-  const now = await shortById(id), song = await songById(now.song_id), m = again ? await material(song, now.format, now.settings) : null;
+  const now = await shortById(id), song = await songById(now.song_id), m = again ? await material(song, now.format, now.settings.solo ? { ...now.settings, imageIds: [now.shots[0]!.assetId] } : now.settings) : null;
   const old = await tx(async (c) => {
     const s = await shortById(id, c); if (['queued', 'rendering'].includes(s.status)) throw new UserError('Se está montando. Espera a que termine.', 409);
     const visual = again || (['hook', 'ending', 'lyrics', 'look'] as const).some((k) => b[k] !== undefined && b[k] !== s[k]);
@@ -134,7 +135,7 @@ export async function editShort(id: string, b: { hook?: string; ending?: string;
     if (b.lyrics && b.lyrics !== 'none' && !song.lyric_lines) throw new UserError('Primero hay que sincronizar la letra de la canción.', 409);
     let shots = s.shots;
     if (m) {
-      const [p] = planShorts(m, { count: 1, length: 'mix', seed: Date.now() % 1e9, only: { from: s.from_ms / 1000, to: s.to_ms / 1000 }, before: [{ from: s.from_ms / 1000, to: s.to_ms / 1000, shots: s.shots }, ...await past(s.song_id, id)] });
+      const [p] = planShorts(m, { count: 1, length: 'mix', seed: Date.now() % 1e9, solo: s.settings.solo, only: { from: s.from_ms / 1000, to: s.to_ms / 1000 }, before: [{ from: s.from_ms / 1000, to: s.to_ms / 1000, shots: s.shots }, ...await past(s.song_id, id)] });
       if (!p) throw new UserError('No hay material para otra versión de este momento sin repetirse. Añade imágenes o tomas.', 409); shots = p.shots;
     }
     const n = await one<Row>(`UPDATE shorts SET hook=$2, ending=$3, caption=$4, lyrics=$5, look=$6, shots=$7, updated_at=now()${visual ? ", status='queued', progress=0, version=version+1, asset_id=NULL, error_message=NULL" : ''} WHERE id=$1 RETURNING *`,
