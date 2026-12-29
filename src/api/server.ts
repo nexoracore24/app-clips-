@@ -20,6 +20,7 @@ import { creatorInfo } from '../social/tiktok.ts';
 import { imagesConfigured } from '../visual/providers/registry.ts';
 import { visualRoutes, visualStatus } from '../visual/routes.ts';
 import { createCollection } from '../visual/studio.ts';
+import { videoRoutes, videoStatus } from '../video/routes.ts';
 
 const id = z.uuid();
 const Params = z.object({ id });
@@ -55,7 +56,7 @@ export async function buildServer(): Promise<FastifyInstance> {
     if (e instanceof z.ZodError) return reply.code(400).send({ error: `Datos no válidos: ${e.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}` });
     if (e instanceof UserError) return reply.code(e.status).send({ error: e.message });
     if (e instanceof PlatformError) return reply.code(e.kind === 'transient' || e.kind === 'rate_limited' ? 503 : 422).send({ error: [e.message, e.hint].filter(Boolean).join(' ') });
-    if (e.code === '23503') return reply.code(409).send({ error: 'No se puede borrar: se está usando en una publicación o en la identidad visual.' });
+    if (e.code === '23503') return reply.code(409).send({ error: 'No se puede borrar: se está usando en una publicación, un videoclip o la identidad visual.' });
     if (e.code === '23505') return reply.code(409).send({ error: 'Ya existe.' });
     if (e.statusCode && e.statusCode < 500) return reply.code(e.statusCode).send({ error: e.message });
     console.error('[api]', e);
@@ -96,7 +97,7 @@ export async function buildServer(): Promise<FastifyInstance> {
 
   // ---- Resumen
   app.get('/api/status', async () => ({
-    ai: aiConfigured(), images: visualStatus(), publicUrl: config.publicUrl, https: config.publicUrl.startsWith('https://'),
+    ai: aiConfigured(), images: visualStatus(), video: videoStatus(), publicUrl: config.publicUrl, https: config.publicUrl.startsWith('https://'),
     platforms: Object.values(connectors).map((k) => ({ platform: k.platform, label: k.label, configured: k.configured(), env: k.env, redirectUri: redirectUri(k.platform),
       formats: k.formats, captionMax: k.captionMax, titleMax: k.titleMax, hashtagMax: k.hashtagMax, limitations: k.limitations })),
     unread: (await one('SELECT count(*)::int AS n FROM notifications WHERE read_at IS NULL')).n,
@@ -184,6 +185,7 @@ export async function buildServer(): Promise<FastifyInstance> {
   }
 
   visualRoutes(app);
+  videoRoutes(app);
 
   // ---- Cuentas
   app.get('/api/accounts', (req) => listAccounts(z.object({ artistId: id.optional() }).parse(req.query).artistId));

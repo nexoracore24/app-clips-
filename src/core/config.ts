@@ -26,6 +26,8 @@ export const config = {
   heavyConcurrency: Number(env.HEAVY_CONCURRENCY ?? 2),
   /** Tope de imágenes de pago en 24 h, para que un descuido no dispare el gasto. */
   imageDailyLimit: Number(env.IMAGE_DAILY_LIMIT ?? 60),
+  /** Tope de segundos de vídeo de pago en 24 h. */
+  videoDailySeconds: Number(env.VIDEO_DAILY_SECONDS ?? 180),
   /** Repeticiones automáticas cuando el rostro generado no coincide. */
   identityRetries: Number(env.IDENTITY_RETRIES ?? 1),
   maxUploadBytes: Number(env.MAX_UPLOAD_MB ?? 1024) * 1024 * 1024,

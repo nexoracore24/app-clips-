@@ -26,10 +26,10 @@ export async function call(url: string, init: RequestInit & { timeoutMs?: number
 }
 
 /** Descarga un archivo generado por un proveedor. */
-export async function download(url: string, maxBytes = 80 * 1024 * 1024): Promise<Buffer> {
+export async function download(url: string, { maxBytes = 80 * 1024 * 1024, headers = {} }: { maxBytes?: number; headers?: Record<string, string> } = {}): Promise<Buffer> {
   if (!url.startsWith('https://')) throw new PlatformError('permanent', 'download', 'Dirección de descarga no segura');
   try {
-    const res = await transport.fetch(url, { signal: AbortSignal.timeout(120_000) });
+    const res = await transport.fetch(url, { headers, signal: AbortSignal.timeout(300_000) });
     if (!res.ok) throw new PlatformError('transient', 'download', `No se pudo descargar el archivo (${res.status})`);
     const chunks: Uint8Array[] = []; let size = 0;
     for await (const c of res.body as unknown as AsyncIterable<Uint8Array>) { if ((size += c.length) > maxBytes) throw new PlatformError('permanent', 'download', 'El archivo es demasiado grande'); chunks.push(c); }

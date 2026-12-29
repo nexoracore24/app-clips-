@@ -4,6 +4,7 @@ import { db, one, rows, tx } from '../core/db.ts';
 import { PlatformError, UserError } from '../core/errors.ts';
 import { ingest, referenceImage, type Asset } from '../core/media.ts';
 import { notify } from '../core/notify.ts';
+import { paidCall } from '../core/paid.ts';
 import { enqueue, type Handler } from '../core/queue.ts';
 import { findShot, TEMPLATES, type RefRole } from './catalog.ts';
 import { checkIdentity } from './faces.ts';
@@ -13,7 +14,7 @@ import { pickModel } from './providers/registry.ts';
 import type { Aspect, Resolution } from './providers/types.ts';
 
 export interface StudioRequest {
-  artistId: string; template?: string; shots?: { shot: string; count: number }[]; name?: string; brief?: string; outfit?: string; title?: string; songId?: string | null;
+  artistId: string; template?: string; shots?: { shot: string; count: number; brief?: string }[]; name?: string; brief?: string; outfit?: string; title?: string; songId?: string | null;
   aspect?: Aspect; resolution?: Resolution; model?: string; baseAssetId?: string | null; baseUse?: BaseUse;
 }
 export const MAX_BATCH = 12;
@@ -31,9 +32,9 @@ export async function createCollection(q: StudioRequest, by: 'user' | 'ai' = 'us
   if (artist.status === 'archived') throw new UserError('Este artista está archivado.', 409);
   const tpl = TEMPLATES.find((t) => t.id === q.template);
   if (q.template && !tpl) throw new UserError('Colección desconocida');
-  const list = (tpl ? tpl.shots.map((shot) => ({ shot, count: 1 })) : q.shots ?? []).flatMap((s) => {
+  const list = (tpl ? tpl.shots.map((shot) => ({ shot, count: 1, brief: undefined })) : q.shots ?? []).flatMap((s) => {
     const shot = findShot(s.shot); if (!shot) throw new UserError(`Tipo de imagen desconocido: ${s.shot}`);
-    return Array.from({ length: s.count }, () => shot);
+    return Array.from({ length: s.count }, () => ({ ...shot, brief: s.brief }));
   });
   if (!list.length || list.length > MAX_BATCH) throw new UserError(`Elige entre 1 y ${MAX_BATCH} imágenes.`);
   const { provider, model } = pickModel(q.model, artist.image_model);
@@ -48,7 +49,7 @@ export async function createCollection(q: StudioRequest, by: 'user' | 'ai' = 'us
     const ids: string[] = [];
     for (const s of list) {
       const wanted = q.resolution ?? s.resolution ?? '1K';
-      const spec: Spec = { aspect: tpl ? s.aspect : q.aspect ?? s.aspect, resolution: model.resolutions.includes(wanted) ? wanted : model.resolutions.at(-1)!, brief: q.brief ?? '', outfit: q.outfit ?? '',
+      const spec: Spec = { aspect: tpl ? s.aspect : q.aspect ?? s.aspect, resolution: model.resolutions.includes(wanted) ? wanted : model.resolutions.at(-1)!, brief: s.brief ?? q.brief ?? '', outfit: q.outfit ?? '',
         title: ['cover', 'promo'].includes(s.kind) ? q.title ?? '' : '', songId: q.songId ?? null, baseAssetId: q.baseAssetId ?? null, baseUse: q.baseUse, feedback: [] };
       ids.push(await insert({ artistId: q.artistId, collectionId: col.id, identityId: s.person ? identity!.id : null, shot: s.id, spec, provider: provider.id, model: model.id }, c));
     }
@@ -68,8 +69,6 @@ async function insert(g: { artistId: string; collectionId: string; identityId: s
 const update = (id: string, sql: string, params: unknown[] = []) => db().query(`UPDATE image_generations SET ${sql}, updated_at=now() WHERE id=$1`, [id, ...params]);
 const setState = (id: string, state: object) => update(id, 'state=$2', [state]);
 const POLL_MS = 5000, GIVE_UP_MS = 20 * 60_000;
-/** La petición no llegó a salir, así que repetirla no puede cobrar dos veces. */
-const NOT_SENT = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|CONNECT_TIMEOUT/;
 
 async function finished(collectionId: string) {
   const r = await one(`SELECT c.name, a.name AS artist, count(*) FILTER (WHERE g.status IN ('queued','generating'))::int AS open, count(*) FILTER (WHERE g.status='review')::int AS review, count(*) FILTER (WHERE g.status='failed')::int AS failed
@@ -77,10 +76,6 @@ async function finished(collectionId: string) {
   if (r?.open === 0) await notify(r.failed ? 'warn' : 'info', `${r.artist}: ${r.name}`, `${r.review} por revisar${r.failed ? `, ${r.failed} con error` : ''}.`);
 }
 
-/**
- * Cada paso se guarda. `starting` marca una petición de pago en curso: si el proceso cae ahí, no se sabe si se cobró
- * y decide la persona, en vez de repetirla a ciegas.
- */
 export const imageHandler: Handler = {
   async run(job) {
     const g = await one(`UPDATE image_generations SET status='generating', updated_at=now() WHERE id=$1 AND status IN ('queued','generating') RETURNING *`, [job.payload.generationId]);
@@ -91,36 +86,25 @@ export const imageHandler: Handler = {
 
     if (!asset) {
       const { provider, model } = pickModel(`${g.provider}:${g.model}`);
-      let image: Buffer | null = null;
-      if (state.jobId) {
-        if (Date.now() - state.since > GIVE_UP_MS) throw new PlatformError('uncertain', 'image_timeout', `${provider.label} no ha entregado la imagen en 20 minutos.`);
-        try { image = await provider.poll!(state.jobId); } catch (e) {
-          if (e instanceof PlatformError && e.resetState) await setState(g.id, { tries });
-          throw e;
-        }
-        if (!image) return { waitMs: POLL_MS };
-      } else {
-        if (state.starting) throw new PlatformError('uncertain', 'image_interrupted', 'El proceso se interrumpió mientras se pedía la imagen y puede que se haya cobrado. Míralo en tu proveedor y pulsa «Repetir» si la quieres.');
-        const chosen: Ref[] = (identity?.refs ?? []).slice(0, model.maxRefs - (spec.baseAssetId ? 1 : 0));
-        const ids = [...chosen.map((r) => r.asset_id), ...(spec.baseAssetId ? [spec.baseAssetId] : [])];
-        const files = await rows<Asset>('SELECT * FROM assets WHERE id=ANY($1::uuid[])', [ids]);
-        if (files.length !== new Set(ids).size) throw new PlatformError('permanent', 'reference_missing', 'Se ha borrado una de las imágenes de referencia.');
-        const references = await Promise.all(ids.map((id) => referenceImage(files.find((f) => f.id === id)!)));
-        const artist = await one('SELECT identity FROM artists WHERE id=$1', [g.artist_id]);
-        const song = spec.songId ? await one('SELECT title, notes FROM songs WHERE id=$1', [spec.songId]) : null;
-        const prompt = buildPrompt({ shot, spec, traits: identity?.traits ?? traitsFromArtist(artist.identity), refs: chosen.map((r) => r.role), song, strict: tries > 0 });
-        await update(g.id, `prompt=$2, calls=calls+1, state=$3`, [prompt, { tries, starting: true, refs: ids }]);
-        try {
+      const chosen: Ref[] = (identity?.refs ?? []).slice(0, model.maxRefs - (spec.baseAssetId ? 1 : 0));
+      const ids = [...chosen.map((r) => r.asset_id), ...(spec.baseAssetId ? [spec.baseAssetId] : [])];
+      const image = await paidCall({
+        label: provider.label, state, giveUpMs: GIVE_UP_MS, keep: { tries, refs: ids },
+        save: (st, calls) => update(g.id, 'state=$2, calls=greatest(calls+$3,0)', [st, calls]),
+        poll: (jobId) => provider.poll!(jobId),
+        start: async () => {
+          const files = await rows<Asset>('SELECT * FROM assets WHERE id=ANY($1::uuid[])', [ids]);
+          if (files.length !== new Set(ids).size) throw new PlatformError('permanent', 'reference_missing', 'Se ha borrado una de las imágenes de referencia.');
+          const references = await Promise.all(ids.map((id) => referenceImage(files.find((f) => f.id === id)!)));
+          const artist = await one('SELECT identity FROM artists WHERE id=$1', [g.artist_id]);
+          const song = spec.songId ? await one('SELECT title, notes FROM songs WHERE id=$1', [spec.songId]) : null;
+          const prompt = buildPrompt({ shot, spec, traits: identity?.traits ?? traitsFromArtist(artist.identity), refs: chosen.map((r) => r.role), song, strict: tries > 0 });
+          await update(g.id, 'prompt=$2', [prompt]);
           const r = await provider.start({ prompt, model: model.id, aspect: spec.aspect, resolution: spec.resolution, references });
-          if ('jobId' in r) { await setState(g.id, { tries, jobId: r.jobId, since: Date.now(), refs: ids }); return { waitMs: POLL_MS }; }
-          image = r.image;
-        } catch (e) {
-          if (e instanceof PlatformError && e.code === 'network' && !NOT_SENT.test(e.message))
-            throw new PlatformError('uncertain', 'image_lost', `Se perdió la respuesta de ${provider.label} y puede que se haya cobrado. Míralo allí y pulsa «Repetir» si la quieres.`);
-          if (e instanceof PlatformError) await update(g.id, 'state=$2, calls=greatest(calls-1,0)', [{ tries }]);
-          throw e;
-        }
-      }
+          return 'jobId' in r ? r : { file: r.image };
+        },
+      });
+      if (!image) return { waitMs: POLL_MS };
       asset = await ingest(Readable.from([image]), { artistId: g.artist_id, kind: shot.kind, title: shot.label, aiGenerated: true, review: 'pending', shot: shot.id, format: spec.aspect, generationId: g.id });
     }
 
@@ -160,6 +144,7 @@ export async function approve(id: string, o: { sheet?: boolean } = {}) {
     if (!(await one(`UPDATE image_generations SET status='approved', updated_at=now() WHERE id=$1 AND status='review' RETURNING id`, [id], c))) throw new UserError('Esta imagen ya no está pendiente de revisión.', 409);
     await c.query(`UPDATE assets SET review='approved', video_ready=$2 WHERE id=$1`, [asset.id, videoReady(asset, g.identity_check)]);
     if (g.spec.songId && shot.kind === 'cover') await c.query('UPDATE songs SET cover_asset_id=$2 WHERE id=$1', [g.spec.songId, asset.id]);
+    await c.query('UPDATE video_scenes SET image_asset_id=$2 WHERE image_generation_id=$1', [id, asset.id]);
     if (shot.kind !== 'reference') await enqueue('image_exports', { assetId: asset.id }, { dedupeKey: `exports:${asset.id}`, maxAttempts: 3 }, c);
   });
   try {
@@ -181,8 +166,8 @@ export async function reject(id: string, note = '') {
   await tx(async (c) => {
     const g = await one(`SELECT * FROM image_generations WHERE id=$1 FOR UPDATE`, [id], c);
     if (!g || !['review', 'approved'].includes(g.status)) throw new UserError('Esta imagen no se puede rechazar.', 409);
-    const used = await one(`SELECT 1 FROM post_assets WHERE asset_id=$1 OR asset_id IN (SELECT id FROM assets WHERE derived_from=$1) UNION ALL SELECT 1 FROM identity_refs WHERE asset_id=$1 UNION ALL SELECT 1 FROM songs WHERE cover_asset_id=$1`, [g.asset_id], c);
-    if (used) throw new UserError('No se puede retirar: se usa en una publicación, una canción o la identidad del artista.', 409);
+    const used = await one(`SELECT 1 FROM post_assets WHERE asset_id=$1 OR asset_id IN (SELECT id FROM assets WHERE derived_from=$1) UNION ALL SELECT 1 FROM identity_refs WHERE asset_id=$1 UNION ALL SELECT 1 FROM songs WHERE cover_asset_id=$1 UNION ALL SELECT 1 FROM video_scenes WHERE image_asset_id=$1`, [g.asset_id], c);
+    if (used) throw new UserError('No se puede retirar: se usa en una publicación, una canción, un videoclip o la identidad del artista.', 409);
     await c.query(`UPDATE image_generations SET status='rejected', note=$2, updated_at=now() WHERE id=$1`, [id, note]);
     await c.query(`UPDATE assets SET review='rejected', video_ready=false WHERE id=$1 OR derived_from=$1`, [g.asset_id]);
   });
@@ -198,7 +183,9 @@ export async function regenerate(id: string, o: { feedback?: string; model?: str
   if (!model.resolutions.includes(spec.resolution)) spec.resolution = model.resolutions.at(-1)!;
   const next = await tx(async (c) => {
     await reserve(1, c);
-    return insert({ artistId: g.artist_id, collectionId: g.collection_id, identityId: identity?.id ?? null, shot: g.shot, spec, provider: provider.id, model: model.id, parentId: g.id }, c);
+    const next = await insert({ artistId: g.artist_id, collectionId: g.collection_id, identityId: identity?.id ?? null, shot: g.shot, spec, provider: provider.id, model: model.id, parentId: g.id }, c);
+    await c.query('UPDATE video_scenes SET image_generation_id=$2 WHERE image_generation_id=$1 AND image_asset_id IS NULL', [g.id, next]);
+    return next;
   });
   if (g.status === 'review') await reject(id, o.feedback || 'Regenerada');
   return next;

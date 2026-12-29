@@ -12,7 +12,7 @@ export type Check = 'match' | 'doubtful' | 'mismatch' | 'no_face' | 'unavailable
 export const MATCH = Number(process.env.FACE_MATCH ?? 0.5), DIFFERENT = Number(process.env.FACE_DIFFERENT ?? 0.6);
 
 let worker: Worker | undefined, seq = 0, idle: NodeJS.Timeout | undefined;
-const waiting = new Map<number, { ok: (f: Face[]) => void; fail: (e: Error) => void }>();
+const waiting = new Map<number, { ok: (f: any) => void; fail: (e: Error) => void }>();
 function drop(e: Error) { worker = undefined; for (const w of waiting.values()) w.fail(e); waiting.clear(); }
 function thread(): Worker {
   if (worker) return worker;
@@ -24,19 +24,25 @@ function thread(): Worker {
   return w;
 }
 
+async function ask(message: object): Promise<any> {
+  const w = thread(), id = ++seq; w.ref();
+  clearTimeout(idle); idle = setTimeout(() => { if (!waiting.size) { const x = worker; worker = undefined; void x?.terminate(); } }, 5 * 60_000); idle.unref();
+  return new Promise((ok, fail) => { waiting.set(id, { ok, fail }); w.postMessage({ id, ...message }); });
+}
+
 // Los descriptores faciales solo viven en memoria: no se guardan en la base de datos.
 const cache = new Map<string, Face[]>();
 export const faces = {
   async analyze(a: Pick<Asset, 'file' | 'width' | 'height'>): Promise<Face[]> {
     const hit = cache.get(a.file); if (hit) return hit;
-    const w = thread(), id = ++seq; w.ref();
-    clearTimeout(idle); idle = setTimeout(() => { if (!waiting.size) { const x = worker; worker = undefined; void x?.terminate(); } }, 5 * 60_000); idle.unref();
-    const out = await new Promise<Face[]>((ok, fail) => { waiting.set(id, { ok, fail }); w.postMessage({ id, file: mediaPath(a.file), width: a.width, height: a.height }); });
+    const out: Face[] = await ask({ file: mediaPath(a.file), width: a.width, height: a.height });
     out.sort((p, q) => q.box.w * q.box.h - p.box.w * p.box.h);
     if (cache.size > 300) cache.clear();
     cache.set(a.file, out);
     return out;
   },
+  /** Apertura de la boca, `fps` valores por segundo, en los primeros 12 segundos. */
+  mouth: (file: string, fps: number): Promise<(number | null)[]> => ask({ file: mediaPath(file), fps }),
 };
 
 export const distance = (a: number[], b: number[]) => Math.sqrt(a.reduce((s, v, i) => s + (v - b[i]!) ** 2, 0));

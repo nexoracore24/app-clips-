@@ -47,6 +47,8 @@ Para añadir otro se escribe un `ImageProvider` (`src/visual/providers/types.ts`
 
 ## Material para el motor de videoclips
 
+Lo usa el [motor de videoclips](VIDEOCLIPS.md).
+
 `GET /api/artists/:id/video-kit` entrega la identidad vigente y los planos listos: imagen, forma, medidas, posición del rostro, movimiento sugerido, si sirve para sincronizar labios, escena, vestuario, canción, colección y versión de identidad.
 
 Un plano está listo si está aprobado, es 16:9 o 9:16, mide al menos 720 px de lado menor y el rostro coincide (o no sale nadie).

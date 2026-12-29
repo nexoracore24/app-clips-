@@ -1,7 +1,7 @@
 import { PlatformError } from '../../core/errors.ts';
 import { retryAfter, type ApiResponse } from '../../core/http.ts';
 
-export const blocked = (detail = '') => new PlatformError('permanent', 'image_blocked', `El proveedor ha bloqueado esta imagen por sus normas de contenido. ${detail}`.trim(), { hint: 'Cambia la descripción o la referencia.' });
+export const blocked = (detail = '') => new PlatformError('permanent', 'image_blocked', `El proveedor ha bloqueado esta petición por sus normas de contenido. ${detail}`.trim(), { hint: 'Cambia la descripción o la referencia.' });
 
 /** `text` = lo que explica el proveedor; con ello se distinguen los errores que no se arreglan reintentando. */
 export function imageError(name: string, env: string, r: ApiResponse, text: string): PlatformError {

@@ -1,6 +1,6 @@
 # Documento maestro
 
-Recoge las actualizaciones «Artistas y sistema propio de redes sociales» e «Identidad visual y generación de imágenes» ([detalle](IDENTIDAD_VISUAL.md)). Las especificaciones anteriores no estaban en el repositorio y no se han dado por supuestas.
+Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Identidad visual y generación de imágenes» ([detalle](IDENTIDAD_VISUAL.md)) y «Motor de videoclips» ([detalle](VIDEOCLIPS.md)). Las especificaciones anteriores no estaban en el repositorio y no se han dado por supuestas.
 
 ## Reglas
 
@@ -10,7 +10,9 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales» e «I
 4. Nada simulado: ni publicaciones ni estadísticas. Un dato que la red no da se muestra como «—».
 5. Ninguna acción externa de la IA se salta el modo de aprobación del artista.
 6. Un artista no cambia de rostro: sin identidad fijada no se generan imágenes suyas, y solo se publica lo aprobado.
-7. El generador de imágenes se puede cambiar sin tocar el resto.
+7. Los generadores de imagen y de vídeo se pueden cambiar sin tocar el resto.
+8. Los labios siguen la voz de la canción: el artista solo canta a cámara donde de verdad se canta.
+9. Ningún vídeo de pago se genera sin que alguien acepte antes los segundos exactos.
 
 ## Estado
 
@@ -31,7 +33,11 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales» e «I
 | Imágenes preparadas para videoclips | ✅ | `video-kit` |
 | Generar logotipos | ⬜ | Se pueden subir |
 | Generar música y voz | ⬜ | |
-| Generar videoclips, animación y edición | 🟡 | Solo adaptación a vertical 9:16 |
+| Guion del videoclip al ritmo de la canción | ✅ | Con IA o sin ella |
+| Labios encajados con la música y la letra | 🟡 | Se generan desde la voz sola, se miden y se corrigen; falta probarlo con un vídeo generado de verdad |
+| Escenas animadas y vídeo propio | 🟡 | Falta probar los conectores con una clave real |
+| Edición: cortes, planos, letra en pantalla, color y rótulo | ✅ | |
+| Montaje 16:9, 9:16, borrador y adelanto | ✅ | Se publica solo lo aprobado |
 | Crear los perfiles en las redes | 🟡 | Ninguna API oficial permite abrir cuentas: se crean a mano y se conectan |
 | Conexión OAuth y tokens cifrados con renovación automática | ✅ | |
 | Varios artistas y varias cuentas | ✅ | |
@@ -53,7 +59,6 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales» e «I
 
 ## Siguiente fase propuesta
 
-1. Conectar cuentas reales y hacer la primera publicación en cada red.
-2. Conectar un generador de imágenes y fijar la identidad de los artistas actuales.
+1. Poner la clave de ElevenLabs con plan de pago y hacer una escena cantada con una canción y un artista reales.
+2. Conectar cuentas reales y hacer la primera publicación en cada red.
 3. Música y voz.
-4. Motor de videoclips a partir del `video-kit`, y edición de clips a partir de la canción.
