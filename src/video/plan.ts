@@ -103,6 +103,8 @@ Devuelve todas las escenas, con su index.`,
 
 /** Instrucción de animación. Fuera del canto la boca va cerrada: unos labios moviéndose sin voz romperían la sincronía. */
 export function videoPrompt(p: { shot: string; motion: Motion; description: string; mode: Mode; feedback: string[] }): string {
+  if (p.mode === 'lipsync') return ['The singer performs the song to the camera with real emotion. Natural head and shoulder movement following the phrase, hands gesturing expressively when visible. Keep exactly the same face, hair, clothes and location. The mouth stays fully visible, never covered. Steady camera, one continuous take.',
+    p.description && `Scene: ${p.description}`, ...p.feedback.map((f) => `Correction: ${f}`), 'No text, captions, logos or watermarks.'].filter(Boolean).join('\n').slice(0, 2000);
   const person = findShot(p.shot)?.person ?? true;
   return [`Music video shot. Camera: ${MOTIONS[p.motion].en}. One continuous take, no cuts.`,
     person ? 'Animate the person in the first frame with natural, subtle performance: breathing, blinking, hair and clothes moving. Keep exactly the same face, hair, body, clothes and location. Mouth closed the whole time: not singing, not speaking.' : 'Bring the location to life with light, air and atmosphere. No people appear.',

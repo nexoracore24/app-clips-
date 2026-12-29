@@ -22,7 +22,7 @@ const req = async (p: string, body?: unknown, method = body === undefined ? 'GET
   return { status: r.status, data: await r.json().catch(() => ({})) as any, headers: r.headers };
 };
 const ok = async (...a: Parameters<typeof req>) => { const r = await req(...a); assert.equal(r.status, 200, `${a[0]}: ${JSON.stringify(r.data)}`); return r.data; };
-const use = (...k: string[]) => { for (const x of ['ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'RUNWAYML_API_SECRET', 'VIDEO_MODEL', 'LIPSYNC_MODEL']) delete process.env[x]; for (const x of k) process.env[x] = 'clave'; };
+const use = (...k: string[]) => { for (const x of ['ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'RUNWAYML_API_SECRET', 'FAL_KEY', 'VIDEO_MODEL', 'LIPSYNC_MODEL']) delete process.env[x]; for (const x of k) process.env[x] = 'clave'; };
 before(async () => { cookie = (await req('login', { password: 'secreta' })).headers.get('set-cookie')!.split(';')[0]!; });
 beforeEach(async () => { use('ELEVENLABS_API_KEY'); network(unexpected); await db().query('DELETE FROM jobs'); await db().query(`UPDATE video_takes SET created_at=now()-interval '2 days'`); });
 after(async () => { await app.close(); await closeDb(); });
@@ -237,6 +237,23 @@ test('Si se pierde la respuesta de una toma no se repite sola; un bloqueo se exp
   network(dropped); await ok(`videoclips/${d.clip.id}/takes`, { seconds: d.todo.seconds }); await drain(); assert.equal(calls.length, 1); assert.match((await last()).error_message, /cobrado/);
   network((r) => r.method === 'POST' ? json({ id: 'g' }) : json({ status: 'failed', failure_reason: 'moderated', error_message: 'no' }));
   await ok(`videoclips/${d.clip.id}/takes`, { sceneIds: [scene.id], seconds: d.todo.seconds, feedback: 'más cerca' }); await drain(); assert.match((await last()).error_message, /bloqueado/); assert.deepEqual((await last()).spec.feedback, ['más cerca']);
+});
+
+test('fal.ai: enseña el precio, sube foto y voz, canta y no cobra dos veces', async () => {
+  use('ELEVENLABS_API_KEY', 'FAL_KEY'); const s = await setup(), d = await clip(s, { sing: 1, hd: true }), scene = d.scenes.find((x: any) => x.mode === 'lipsync'); await ok(`scenes/${scene.id}`, { image_asset_id: s.close.id }, 'PATCH');
+  const todo = (await clipOf(d.clip.id)).todo, e = await ok(`videoclips/${d.clip.id}/estimate`, { sceneIds: [scene.id] }), last = async () => (await clipOf(d.clip.id)).scenes.find((x: any) => x.id === scene.id).takes[0];
+  assert.equal(e.usd, Math.round(Math.ceil(e.seconds) * 14) / 100); assert.equal(todo.usd, e.usd); assert.equal(calls.length, 0);
+  let n = 0; const files = (r: Req) => r.url.host === 'rest.fal.ai' ? json({ upload_url: 'https://up.test/f', file_url: `https://cdn.test/${r.body.file_name}` }) : r.url.host === 'up.test' ? new Response('') : null;
+  network((r) => files(r) ?? (r.url.host === 'cdn.test' ? bin(fs.readFileSync(fixture('persona1-canta.mp4'))) : r.method === 'POST' ? json({ request_id: 'R1', status: 'IN_QUEUE' }) : r.url.pathname.endsWith('/status') ? json({ status: n++ ? 'COMPLETED' : 'IN_PROGRESS' }) : json({ video: { url: 'https://cdn.test/v.mp4' } })));
+  await ok(`videoclips/${d.clip.id}/takes`, { seconds: e.seconds }); await drain();
+  const ask = calls.filter((c) => c.url.host === 'queue.fal.run'); assert.equal(ask[0]!.url.pathname, '/fal-ai/creatify/aurora'); assert.equal(ask[0]!.headers.get('authorization'), 'Key clave');
+  assert.equal(ask[0]!.body.image_url, 'https://cdn.test/imagen.jpg'); assert.equal(ask[0]!.body.audio_url, 'https://cdn.test/voz.wav'); assert.equal(ask[0]!.body.resolution, '720p', 'Aurora no llega a 1080p'); assert.match(ask[0]!.body.prompt, /performs the song/);
+  assert.equal(ask[1]!.url.pathname, '/fal-ai/creatify/requests/R1/status'); assert.equal(ask.at(-1)!.url.pathname, '/fal-ai/creatify/requests/R1'); assert.equal(calls.filter((c) => c.method === 'PUT').length, 2);
+  const t = await last(); assert.equal(t.status, 'review', t.error_message); assert.equal(t.provider, 'fal');
+
+  const again = async (answer: () => Response) => { network((r) => files(r) ?? answer()); await ok(`videoclips/${d.clip.id}/takes`, { sceneIds: [scene.id], seconds: e.seconds }); await drain(); return (await last()).error_message; };
+  assert.match(await again(() => json({ detail: 'User is locked. Reason: Exhausted balance.' }, 403)), /saldo/);
+  assert.match(await again(dropped), /cobrado/); assert.equal(calls.filter((c) => c.url.host === 'queue.fal.run').length, 1);
 });
 
 test('Vídeo propio que canta: usa la sincronía sobre vídeo de ElevenLabs', async () => {

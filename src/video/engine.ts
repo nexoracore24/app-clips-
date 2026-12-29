@@ -108,11 +108,11 @@ export async function detail(id: string) {
   const clip = await clipById(id), song = await songById(clip.song_id), [scenes, takes, renders, images] = await Promise.all([scenesOf(id), takesOf(id),
     rows('SELECT r.*, a.width, a.height, a.duration_ms FROM video_renders r LEFT JOIN assets a ON a.id=r.asset_id WHERE r.clip_id=$1 ORDER BY r.created_at DESC LIMIT 20', [id]), kitImages(clip.artist_id, clip.format)]);
   const a = song.analysis, voice: Voice | null = song.voice, lines: Line[] = song.lyric_lines ?? [], tasks = scenes.map((s) => ({ s, m: missing(s, takes) }));
-  const toTake = tasks.filter((x) => x.m === 'take'), seconds = toTake.reduce((n, x) => { try { return n + plan(x.s, clip, a?.duration * 1000).seconds; } catch { return n; } }, 0);
+  const toTake = tasks.filter((x) => x.m === 'take'), plans = toTake.flatMap((x) => { try { return [plan(x.s, clip, a?.duration * 1000)]; } catch { return []; } }), seconds = plans.reduce((n, x) => n + x.seconds, 0);
   return { clip, song: { id: song.id, title: song.title, bpm: a?.bpm ?? null, duration: a?.duration ?? null, energy: a?.energy ?? [], voice: !!voice, synced: lines.length > 0 }, images,
     scenes: tasks.map(({ s, m }) => ({ ...s, missing: m, sung: voice ? sung(voice.ranges, s.start_ms / 1000, s.end_ms / 1000) : null, lyric: lines.filter((l) => l.start * 1000 < s.end_ms - 100 && l.end * 1000 > s.start_ms + 100).map((l) => l.text).join(' / '),
       takes: takes.filter((t) => t.scene_id === s.id).map(({ state: _s, ...t }) => ({ ...t, inUse: chosenTake(s, takes)?.id === t.id, covers: takeStart(t, s) !== null })) })),
-    todo: { images: new Set(tasks.filter((x) => x.m === 'image').map((x) => lookKey(x.s))).size, takes: toTake.length, seconds, open: tasks.filter((x) => x.m?.endsWith('_open')).length, footage: tasks.filter((x) => x.m === 'footage').length },
+    todo: { images: new Set(tasks.filter((x) => x.m === 'image').map((x) => lookKey(x.s))).size, takes: toTake.length, seconds, usd: sumUsd(plans.map((x) => x.usd)), open: tasks.filter((x) => x.m?.endsWith('_open')).length, footage: tasks.filter((x) => x.m === 'footage').length },
     teaser: a ? bestWindow(a, 30) : null, renders };
 }
 export const listClips = (artistId: string) => rows(`SELECT c.*, s.title AS song, (SELECT count(*) FROM video_scenes WHERE clip_id=c.id)::int AS scenes,
@@ -194,18 +194,23 @@ export async function createImages(clipId: string, count: number, model?: string
 
 // ---------- Tomas de vídeo
 
+const usd = (m: { usd?: number }, seconds: number) => m.usd === undefined ? null : Math.ceil(seconds) * m.usd;
+/** Un total solo sirve si se conoce el precio de todas las tomas. */
+const sumUsd = (all: (number | null)[]) => all.length && all.every((x) => x !== null) ? Math.round(all.reduce<number>((n, x) => n + x!, 0) * 100) / 100 : null;
 /** Qué se pedirá al proveedor y cuántos segundos se pagarán. */
 function plan(s: Scene, clip: any, songMs: number, choice?: string, videoId?: string | null) {
   const length = s.end_ms - s.start_ms, fromVideo = s.mode === 'lipsync' && !!(videoId ?? s.footage_asset_id);
   const { provider, model } = pickVideoModel(s.mode as 'animate' | 'lipsync', choice, fromVideo);
   if (s.mode === 'lipsync') {
     const lead = fromVideo ? 0 : Math.min(HANDLE, s.start_ms), tail = fromVideo ? 0 : Math.min(HANDLE, Math.max(0, songMs - s.end_ms)), seconds = (length + lead + tail) / 1000;
-    if (seconds > model.seconds[0]!) throw new UserError(`${model.label} canta como mucho ${model.seconds[0]} segundos seguidos: divide la escena.`);
-    return { provider, model, seconds, leadMs: lead, tailMs: tail, hd: clip.settings.hd, fromVideo };
+    // Aurora en fal.ai solo llega a 720p.
+    const hd = clip.settings.hd && (provider.id !== 'fal' || !!model.hdSeconds), max = (hd && model.hdSeconds ? model.hdSeconds : model.seconds)[0]!;
+    if (seconds > max) throw new UserError(`${model.label} canta como mucho ${max} segundos seguidos: divide la escena.`);
+    return { provider, model, seconds, leadMs: lead, tailMs: tail, hd, fromVideo, usd: usd(model, seconds) };
   }
   const hd = clip.settings.hd && !!model.hdSeconds, seconds = (hd ? model.hdSeconds! : model.seconds).find((x) => x * 1000 >= length - 40);
   if (!seconds) throw new UserError(`${model.label} hace como mucho ${model.seconds.at(-1)} segundos: divide la escena.`);
-  return { provider, model, seconds, leadMs: 0, tailMs: 0, hd, fromVideo };
+  return { provider, model, seconds, leadMs: 0, tailMs: 0, hd, fromVideo, usd: usd(model, seconds) };
 }
 async function reserve(seconds: number, c: import('pg').PoolClient) {
   await c.query(`SELECT pg_advisory_xact_lock(hashtext('video_daily_limit'))`);
@@ -236,11 +241,11 @@ export async function createTakes(clipId: string, q: TakeRequest) {
     }
     let p; try { p = plan(s, clip, a.duration * 1000, q.model, videoId); } catch (e: any) { throw e instanceof UserError && e.status === 400 ? new UserError(`Escena ${n}: ${e.message}`, 400) : e; }
     const before = takes.find((t) => t.scene_id === s.id && t.mode === s.mode)?.spec.feedback ?? [], feedback = [...before, ...(q.feedback ? [q.feedback] : [])];
-    const spec: TakeSpec = { startMs: s.start_ms, endMs: s.end_ms, leadMs: p.leadMs, hd: p.hd, feedback, imageId: s.image_asset_id, videoId, videoOffsetMs: over ? 0 : s.footage_offset_ms, prompt: s.mode === 'animate' ? videoPrompt({ ...s, feedback }) : '' };
+    const spec: TakeSpec = { startMs: s.start_ms, endMs: s.end_ms, leadMs: p.leadMs, hd: p.hd, feedback, imageId: s.image_asset_id, videoId, videoOffsetMs: over ? 0 : s.footage_offset_ms, prompt: videoPrompt({ ...s, feedback }) };
     return { s, p, spec };
   }));
   const total = ready.reduce((n, r) => n + r.p.seconds, 0);
-  if (q.seconds === undefined) return { takes: [], seconds: total };
+  if (q.seconds === undefined) return { takes: [], seconds: total, usd: sumUsd(ready.map((r) => r.p.usd)) };
   if (Math.abs(total - q.seconds) > 0.6) throw new UserError(`Ahora son ${Math.ceil(total)} segundos de vídeo. Vuelve a confirmarlo.`, 409);
   const ids = await tx(async (c) => {
     await reserve(total, c); const out: string[] = [];

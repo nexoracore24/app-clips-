@@ -53,6 +53,7 @@ Sin ElevenLabs también se puede: sube la voz sola y la letra en LRC.
 | Proveedor | Clave | Para qué |
 |---|---|---|
 | ElevenLabs | `ELEVENLABS_API_KEY`: voz y letra con Creator; vídeo por API, solo con Pro o superior | Separar la voz, colocar la letra, cantar desde imagen (`creatify-aurora-2`) o sobre vídeo (`eleven_lipsync_v1`) y animar (`veo-3.1`) |
+| fal.ai | `FAL_KEY`, pago por uso | Cantar desde imagen: `fal-ai/creatify/aurora` (720p, hasta 59 s) o `fal-ai/bytedance/omnihuman/v1.5` (1080p hasta 29 s) |
 | Google Veo | `GEMINI_API_KEY` | Animar |
 | Runway | `RUNWAYML_API_SECRET` | Animar |
 
@@ -62,16 +63,16 @@ La clave de ElevenLabs necesita estos permisos: generación de música (separa l
 
 **Probado de verdad (29-12-2026, plan Creator):** separar la voz de una canción de 4:54 (unos 6.400 créditos) y colocar sus 57 frases. El vídeo por API se rechazó con `paid_plan_required`: exige Pro.
 
-Una toma cantada de 5,7 s con `creatify-aurora-2`, hecha desde la web de ElevenLabs con la misma foto y la misma voz que envía la aplicación, quedó en sincronía (0,47; 24 ms) y costó 1.487 créditos con un 50 % de descuento. Una segunda, a medio cuerpo con micrófono y con descripción escrita, midió 0,47 y 0 ms por el mismo precio. La API de ese modelo no admite descripción ni correcciones escritas; la web, sí.
+Una toma cantada de 5,7 s con `creatify-aurora-2`, hecha desde la web de ElevenLabs con la misma foto y la misma voz que envía la aplicación, quedó en sincronía (0,47; 24 ms) y costó 1.487 créditos con un 50 % de descuento. Una segunda, a medio cuerpo con micrófono y con descripción escrita, midió 0,47 y 0 ms por el mismo precio. La API de ElevenLabs para ese modelo no admite descripción ni correcciones escritas; su web y fal.ai, sí.
 
-⚠ **Sin probar con claves reales:** la generación de vídeo desde la propia aplicación. Los conectores de Veo y Runway siguen sus SDK oficiales, porque su documentación no era accesible desde aquí; la documentación pública de Veo describe de otra forma el envío de la primera imagen, así que es lo primero que hay que comprobar.
+⚠ **Sin probar con claves reales:** la generación de vídeo desde la propia aplicación. Con `FAL_KEY` presente, fal.ai es quien hace cantar por defecto. Su SDK no dice qué versión de Aurora usa, así que la calidad puede diferir de las tomas de arriba, hechas con Aurora 2. Los conectores de fal.ai, Veo y Runway siguen sus SDK oficiales, porque su documentación no era accesible desde aquí; la documentación pública de Veo describe de otra forma el envío de la primera imagen, así que es lo primero que hay que comprobar.
 
 ## Gasto
 
 - Antes de generar se muestran los segundos, y el servidor rechaza la petición si no coinciden con los aceptados.
 - Tope de `VIDEO_DAILY_SECONDS` segundos en 24 h (180). La separación de voz y la letra no cuentan en él.
 - Una petición de pago no se repite a ciegas: si se pierde la respuesta, queda con error y decides tú.
-- El precio lo pone cada proveedor y no se calcula aquí.
+- Con fal.ai se enseña además un precio orientativo por segundo empezado: 0,14 $ en Aurora y 0,16 $ en OmniHuman. Son tarifas publicadas, sin comprobar en una factura; manda lo que cobre fal.ai. Con los demás solo se muestran los segundos.
 
 ## Límites
 

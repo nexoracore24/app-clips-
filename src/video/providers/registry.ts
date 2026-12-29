@@ -1,10 +1,11 @@
 import { UserError } from '../../core/errors.ts';
 import { elevenlabs } from './elevenlabs.ts';
+import { fal } from './fal.ts';
 import { runway } from './runway.ts';
 import type { VideoModel, VideoProvider } from './types.ts';
 import { veo } from './veo.ts';
 
-export const videoProviders: VideoProvider[] = [elevenlabs, veo, runway];
+export const videoProviders: VideoProvider[] = [fal, elevenlabs, veo, runway];
 
 /** `choice` = "proveedor:modelo". Sin elección: VIDEO_MODEL o LIPSYNC_MODEL, o el primero configurado que sepa hacerlo. */
 export function pickVideoModel(mode: VideoModel['mode'], choice?: string | null, fromVideo = false): { provider: VideoProvider; model: VideoModel } {

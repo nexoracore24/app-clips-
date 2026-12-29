@@ -9,6 +9,8 @@ export interface VideoModel {
   fromVideo?: boolean;
   /** Duraciones que acepta, en segundos. En lipsync, solo el máximo: dura lo que el audio. */
   seconds: number[]; hdSeconds?: number[];
+  /** Precio orientativo por segundo empezado, en dólares. Sin él solo se muestran los segundos. */
+  usd?: number;
 }
 /** Igual que con las imágenes: cambiar de proveedor es escribir uno de estos y ponerlo en registry.ts. */
 export interface VideoProvider {

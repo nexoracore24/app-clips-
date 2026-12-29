@@ -124,7 +124,7 @@ const pages = {
     const [clips, songs, assets] = await Promise.all([api(`artists/${a.id}/videoclips`), api(`artists/${a.id}/songs`), api(`artists/${a.id}/assets`)]), withAudio = songs.filter((s) => s.audio_asset_id), audios = assets.filter((x) => x.kind === 'audio'), pick = withAudio.find((s) => s.id === p.get('song')) ?? withAudio[0];
     if (songs.some((s) => s.voice_status === 'working')) later(render);
     return html`<h1>Videoclips de ${a.name}</h1>
-      ${(!V.lipsync || !V.animate) && html`<div class="note"><b>Falta conectar un generador de vídeo</b><p>${!V.lipsync && 'Para que cante a cámara hace falta ELEVENLABS_API_KEY, con el plan Pro. '}${!V.animate && `Para animar imágenes vale cualquiera de estos: ${V.providers.map((x) => `${x.label} (${x.env})`).join(', ')}. `}Mientras tanto puedes montar el videoclip entero con movimiento de cámara sobre tus imágenes, sin coste.</p></div>`}
+      ${(!V.lipsync || !V.animate) && html`<div class="note"><b>Falta conectar un generador de vídeo</b><p>${!V.lipsync && 'Para que cante a cámara hace falta FAL_KEY (pago por uso) o ELEVENLABS_API_KEY con el plan Pro. '}${!V.animate && `Para animar imágenes vale cualquiera de estos: ${V.providers.filter((x) => x.models.some((m) => m.mode === 'animate')).map((x) => `${x.label} (${x.env})`).join(', ')}. `}Mientras tanto puedes montar el videoclip entero con movimiento de cámara sobre tus imágenes, sin coste.</p></div>`}
       ${clips.length > 0 && html`<div class="grid">${clips.map((c) => html`<div class="card row top">${c.thumb_id ? html`<img class="thumb" src="/api/assets/${c.thumb_id}/thumb" alt="">` : html`<div class="thumb">▶</div>`}<div class="grow"><h3><a href="#videoclips?id=${c.id}">${c.title}</a></h3><p class="small mute">${c.song} · ${c.format} · ${c.status === 'preparing' ? 'preparando el guion' : c.status === 'failed' ? 'falló el guion' : `${c.scenes} escenas`}</p></div></div>`)}</div>`}
       ${!withAudio.length ? html`<p>Primero sube el audio de una canción y añádela en <a href="#ficha?id=${a.id}">su ficha</a>.</p>` : html`
       <h2>1. Voz y letra</h2>${withAudio.map((s) => songCard(s, audios, s.id === pick.id))}
@@ -264,7 +264,7 @@ const later = (fn) => { clearTimeout(ct); ct = setTimeout(() => { if (location.h
 /** No se redibuja mientras se escribe, se ve un vídeo o hay un editor abierto. */
 const idle = () => !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) && !$$('video', view).some((v) => !v.paused) && !$('details[data-keep][open]', view);
 const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
-const secs = (n) => `${Math.ceil(n)} s`;
+const secs = (n) => `${Math.ceil(n)} s`, usd = (n) => n ? ` (unos ${n.toFixed(2).replace('.', ',')} $)` : '';
 const MODE = { camera: 'Movimiento de cámara', animate: 'Animada', lipsync: 'Canta a cámara', footage: 'Vídeo propio' };
 const SYNC = { ok: ['Labios en sincronía', 'ok'], corrected: ['Labios corregidos', 'ok'], doubtful: ['Labios dudosos', 'warn'], bad: ['Los labios no siguen la voz', 'err'], unavailable: ['Labios sin medir', 'warn'] };
 const TAKE = { queued: 'En cola', generating: 'Generando', review: 'Por revisar', approved: 'Aprobada', rejected: 'Rechazada', failed: 'Falló', canceled: 'Cancelada' };
@@ -290,7 +290,7 @@ function clipView() {
     <p class="small mute legend"><i class="sing"></i> canta <i class="anim"></i> animada <i></i> cámara <i class="own"></i> vídeo propio. La altura es la fuerza de la música. Con borde discontinuo, incompleta.</p>
     <div class="card"><h3>${blocked ? 'Qué falta' : 'Todo listo para el montaje final'}</h3>
       ${T.images > 0 && html`<div class="row"><span class="grow">${T.images} ${T.images === 1 ? 'imagen' : 'imágenes'} para las escenas</span><button class="p" data-act="clipImages" data-n="${T.images}" data-ask="Se generarán ${T.images} imágenes de pago. ¿Continuar?" ${S.status.images.configured ? '' : 'disabled'}>Generar imágenes</button></div>`}
-      ${T.takes > 0 && html`<div class="row"><span class="grow">${T.takes} ${T.takes === 1 ? 'toma' : 'tomas'} de vídeo, ${secs(T.seconds)} en total</span><button class="p" data-act="clipTakes" data-s="${T.seconds}" data-ask="Se generarán ${secs(T.seconds)} de vídeo de pago. ¿Continuar?" ${T.seconds ? '' : 'disabled'}>Generar tomas</button></div>`}
+      ${T.takes > 0 && html`<div class="row"><span class="grow">${T.takes} ${T.takes === 1 ? 'toma' : 'tomas'} de vídeo, ${secs(T.seconds)} en total${usd(T.usd)}</span><button class="p" data-act="clipTakes" data-s="${T.seconds}" data-ask="Se generarán ${secs(T.seconds)} de vídeo de pago${usd(T.usd)}. ¿Continuar?" ${T.seconds ? '' : 'disabled'}>Generar tomas</button></div>`}
       ${T.open > 0 && html`<p class="small">${T.open} ${T.open === 1 ? 'escena espera' : 'escenas esperan'} que termine o que la revises. <a href="#imagen">Las imágenes se aprueban en Imagen</a>; las tomas, aquí abajo.</p>`}${T.footage > 0 && html`<p class="small">${T.footage} sin vídeo elegido.</p>`}
       <div class="row"><button data-act="render" data-kind="draft">Ver borrador</button><button class="${blocked ? '' : 'p'}" data-act="render" data-kind="full" ${blocked ? 'disabled' : ''}>Montaje final ${c.format}</button><button data-act="render" data-kind="full" data-format="${c.format === '16:9' ? '9:16' : '16:9'}" ${blocked ? 'disabled' : ''}>También en ${c.format === '16:9' ? '9:16' : '16:9'}</button><button data-act="render" data-kind="teaser">Adelanto vertical de 30 s</button></div>
       <p class="small mute">El borrador sale enseguida, en baja calidad, y no cuesta nada: sirve para ver el ritmo aunque falten tomas. El adelanto usa el momento con más fuerza${d.teaser && ` (${clock(d.teaser.start * 1000)} a ${clock(d.teaser.end * 1000)})`}.</p></div>
@@ -417,8 +417,8 @@ const submits = {
     await api(`scenes/${d.id}`, b, 'PATCH'); toast('Guardada.'); await refreshClip(); return false;
   },
   async take(f, d, over) {
-    const s = S.clip.scenes.find((x) => x.id === d.id), body = { sceneIds: [d.id], ...(f.get('feedback') ? { feedback: f.get('feedback') } : {}), ...(over ? { overTake: over } : {}) }, { seconds } = await clipPost('estimate', body);
-    if (!confirm(`Se generarán ${secs(seconds)} de vídeo de pago para la escena ${S.clip.scenes.indexOf(s) + 1}. ¿Continuar?`)) return false;
+    const s = S.clip.scenes.find((x) => x.id === d.id), body = { sceneIds: [d.id], ...(f.get('feedback') ? { feedback: f.get('feedback') } : {}), ...(over ? { overTake: over } : {}) }, { seconds, usd: price } = await clipPost('estimate', body);
+    if (!confirm(`Se generarán ${secs(seconds)} de vídeo de pago${usd(price)} para la escena ${S.clip.scenes.indexOf(s) + 1}. ¿Continuar?`)) return false;
     await clipPost('takes', { ...body, seconds }); toast('Generando la toma.'); await refreshClip(); return false;
   },
   async nudge(f, d) { await api(`takes/${d.id}/nudge`, { offsetMs: Number(f.get('ms')) }); toast('Ajustado. Se verá en el próximo montaje.'); await refreshClip(); return false; },
