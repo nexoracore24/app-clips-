@@ -7,6 +7,8 @@
 3. **Grabar.** Se enseña el precio y solo se graba si se acepta. Cada grabación es una versión: se escucha y se elige.
 4. **Discografía.** Canciones, versiones, sencillos, EP y álbumes, con fecha, UPC y enlaces. Subirlas a Spotify es trabajo de una distribuidora.
 
+**Subir una canción propia:** en Música, «Subir mi canción» recibe MP3, WAV o M4A, con título y letra opcionales. Desde ahí sirve para todo lo demás.
+
 | Motor | Clave | Notas |
 |---|---|---|
 | ElevenLabs Music | `ELEVENLABS_API_KEY` | Respeta la letra y la duración de cada parte |

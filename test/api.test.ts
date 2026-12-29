@@ -112,3 +112,13 @@ test('ChatGPT: petición oficial con esquema estricto e imagen; sin saldo, recha
     network(() => answer([{ type: 'output_text', text: '{"title":"Lu' }], 'incomplete')); await assert.rejects(ask(), /no completó/);
   } finally { delete process.env.ANTHROPIC_API_KEY; delete process.env.OPENAI_API_KEY; delete process.env.AI_PROVIDER; }
 });
+
+test('Subir mi canción: queda en la discografía con su letra; el audio de otro artista no vale', async () => {
+  const { mixFile } = await import('./song.ts'), [a, b] = (await req('api/artists')).data;
+  const f = new FormData(); f.set('file', new Blob([new Uint8Array(fs.readFileSync(mixFile))]), 'mia.wav');
+  const up = (await req(`api/artists/${a.id}/assets?kind=photo&ai=0`, f)).data; assert.equal(up.kind, 'audio'); assert.equal(up.ai_generated, false);
+  assert.equal((await req(`api/artists/${a.id}/songs`, { title: 'La mía', lyrics: 'Una línea', audio_asset_id: up.id })).status, 200);
+  const s = (await req(`api/artists/${a.id}/discography`)).data.songs.find((x: any) => x.title === 'La mía'); assert.equal(s.audio_asset_id, up.id); assert.equal(s.origin, 'upload');
+  assert.equal((await one('SELECT lyrics FROM songs WHERE id=$1', [s.id])).lyrics, 'Una línea');
+  assert.equal((await req(`api/artists/${b.id}/songs`, { title: 'x', audio_asset_id: up.id })).status, 400);
+});

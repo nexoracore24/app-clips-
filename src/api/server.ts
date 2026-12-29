@@ -177,7 +177,7 @@ export async function buildServer(): Promise<FastifyInstance> {
   app.get('/robots.txt', async (_q, r) => r.type('text/plain').send('User-agent: *\nAllow: /m/\nDisallow: /\n'));
 
   for (const [name, schema, cols] of [
-    ['songs', z.object({ title: z.string().trim().min(1).max(200), notes: z.string().max(8000).default(''), release_date: day.nullish(), audio_asset_id: id.nullish(), cover_asset_id: id.nullish() }), ['title', 'notes', 'release_date', 'audio_asset_id', 'cover_asset_id']],
+    ['songs', z.object({ title: z.string().trim().min(1).max(200), notes: z.string().max(8000).default(''), lyrics: z.string().max(20_000).default(''), release_date: day.nullish(), audio_asset_id: id.nullish(), cover_asset_id: id.nullish() }), ['title', 'notes', 'lyrics', 'release_date', 'audio_asset_id', 'cover_asset_id']],
     ['campaigns', z.object({ name: z.string().trim().min(1).max(200), goal: z.string().max(4000).default(''), starts_on: day.nullish(), ends_on: day.nullish() }), ['name', 'goal', 'starts_on', 'ends_on']],
   ] as const) {
     app.get(`/api/artists/:id/${name}`, (req) => rows(`SELECT * FROM ${name} WHERE artist_id=$1 ORDER BY created_at DESC`, [Params.parse(req.params).id]));

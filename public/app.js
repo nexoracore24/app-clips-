@@ -115,6 +115,13 @@ const pages = {
         <button class="p" ${M.writer ? '' : 'disabled'}>Escribir la letra</button>
         <p class="small mute">${M.writer ? 'Escribir no graba nada. Después la lees, la cambias y ves el precio antes de grabar.' : 'Para escribir letras falta ELEVENLABS_API_KEY, OPENAI_API_KEY o ANTHROPIC_API_KEY.'} ${S.status.writer ? `Escribe ${S.status.writer}.` : ''} ${M.current ? `Graba con ${M.current}.` : `Para grabar hace falta una de estas claves: ${M.providers.map((x) => x.env).join(', ')}.`}</p>
         <details><summary>¿Y Suno?</summary><p class="small">Suno todavía no deja que otras aplicaciones creen canciones con su servicio. En cada canción tienes «Hacerla en Suno»: copias la letra y el estilo, la creas allí y subes el audio. El videoclip, los clips y las publicaciones se hacen aquí. Para ganar dinero con ella necesitas un plan de pago de Suno.</p></details></form>
+      <details class="card" data-keep><summary><b>Subir mi canción</b></summary><form data-submit="uploadSong" data-id="${a.id}">
+        <label>Audio (MP3, WAV o M4A)<input type="file" name="file" accept="audio/*,.mp3,.wav,.m4a" required></label>
+        <label>Título<input name="title" maxlength="200" placeholder="Si lo dejas vacío, el nombre del archivo"></label>
+        <label>Letra (opcional)<textarea name="lyrics" rows="5" placeholder="Si la pegas, los labios encajan mejor y no hay que transcribirla"></textarea></label>
+        <label class="check"><input type="checkbox" name="ai" checked>Está hecha con IA (Suno, ElevenLabs…)</label>
+        <label class="check"><input type="checkbox" name="rights" required>La canción es mía o tengo permiso para usarla</label>
+        <button class="p">Subir canción</button></form></details>
       <h2>Discografía</h2>${d.songs.length ? d.songs.map(trackCard) : html`<p class="mute">Todavía no hay canciones.</p>`}
       <h2>Lanzamientos</h2><p class="small mute">Para agrupar canciones en un sencillo, un EP o un álbum y guardar sus enlaces. La app no las sube a Spotify: eso lo hace tu distribuidora.</p>
       ${d.releases.map((x) => releaseForm(a, d.songs, x))}${releaseForm(a, d.songs)}`;
@@ -580,6 +587,12 @@ const submits = {
     await api(`songs/${d.id}/draft`, { title: f.get('title'), style: f.get('style'), seconds: Number(f.get('seconds')), ...(f.get('text') !== old.draft || Number(f.get('seconds')) !== old.target_seconds ? { text: f.get('text') } : {}) }, 'PATCH'); if (go !== 'record') return void toast('Guardado.');
     const e = await api(`songs/${d.id}/record`, {}); if (!confirm(`Grabar «${f.get('title')}» con ${e.model} cuesta unos ${money(e.usd)}.${e.exact ? ` Durará ${clock(e.seconds * 1000)}.` : ' Este motor decide la duración.'}\n\n¿Grabar?`)) return;
     await api(`songs/${d.id}/record`, { usd: e.usd }); toast('Grabando. Puedes salir de esta página.');
+  },
+  async uploadSong(f, d) {
+    const file = f.get('file'), b = new FormData(); b.set('file', file); toast('Subiendo la canción…');
+    const a = await api(`artists/${d.id}/assets?kind=photo&ai=${f.has('ai') ? 1 : 0}`, b);
+    if (a.kind !== 'audio') { await api(`assets/${a.id}`, undefined, 'DELETE').catch(() => {}); throw new Error('Eso no es un audio.'); }
+    await api(`artists/${d.id}/songs`, { title: f.get('title').trim() || file.name.replace(/\.[^.]+$/, '').slice(0, 200) || 'Mi canción', lyrics: f.get('lyrics').trim(), audio_asset_id: a.id }); toast('Ya está en su discografía.');
   },
   async songFile(f, d) {
     if (d.has && !confirm('Esta canción ya tiene audio. ¿Usar el nuevo en su lugar? El anterior se conserva en su ficha.')) return;
