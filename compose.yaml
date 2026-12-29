@@ -1,0 +1,26 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://empire:${POSTGRES_PASSWORD:?}@db:5432/empire
+      PUBLIC_URL: https://${DOMAIN:?}
+      TRUST_PROXY: loopback, uniquelocal
+    volumes: [media:/data/media]
+    depends_on: { db: { condition: service_healthy } }
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment: { POSTGRES_USER: empire, POSTGRES_DB: empire, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?}" }
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: [CMD, pg_isready, -U, empire], interval: 5s, retries: 20 }
+  # HTTPS automático: imprescindible para OAuth y para que Instagram descargue los vídeos.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:?} --to app:3000
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+volumes: { media: {}, db: {}, caddy: {} }

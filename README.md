@@ -1,1 +1,42 @@
-# app-clips-
+# AI MUSIC EMPIRE
+
+Sello de artistas virtuales con su propio gestor de redes sociales. Los artistas creados por ti y los creados por la IA conviven y usan las mismas herramientas. No depende de Metricool ni de ningún intermediario.
+
+- [Documento maestro](docs/DOCUMENTO_MAESTRO.md): qué se pidió, qué está hecho y qué falta.
+- [Redes sociales](docs/REDES_SOCIALES.md): cómo dar de alta cada red y qué limita.
+
+## Ponerlo en marcha
+
+Hace falta un servidor con Docker y un dominio que apunte a él.
+
+```bash
+cp .env.example .env   # rellena lo obligatorio
+docker compose up -d --build
+```
+
+Haz copia de seguridad de los volúmenes `db` y `media` y, en otro sitio, de `ENCRYPTION_KEY`.
+
+## Desarrollo
+
+Node 22.18+, PostgreSQL 16 y FFmpeg.
+
+```bash
+npm install
+export DATABASE_URL=postgres://... APP_PASSWORD=... ENCRYPTION_KEY=$(openssl rand -base64 32)
+npm start                                    # web + planificador + workers
+TEST_DATABASE_URL=postgres://.../empire_test npm test   # BORRA esa base
+npm run typecheck
+```
+
+`npm run web` y `npm run worker` los separan en procesos distintos; se pueden tener varios workers.
+
+## Cómo está hecho
+
+| Carpeta | Contenido |
+|---|---|
+| `src/core` | Base de datos, cola de trabajos, planificador, cifrado, medios |
+| `src/social` | Un conector por red, cuentas y tokens, publicación, analítica |
+| `src/artists` | Ficha de identidad e IA |
+| `src/api`, `public` | API e interfaz web |
+
+Para añadir una red se escribe un `Connector` (`src/social/types.ts`) y se registra en `src/social/registry.ts`.
