@@ -62,7 +62,7 @@ La clave de ElevenLabs necesita estos permisos: generación de música (separa l
 
 **Probado de verdad (29-12-2026, plan Creator):** separar la voz de una canción de 4:54 (unos 6.400 créditos) y colocar sus 57 frases. El vídeo por API se rechazó con `paid_plan_required`: exige Pro.
 
-Una toma cantada de 5,7 s con `creatify-aurora-2`, hecha desde la web de ElevenLabs con la misma foto y la misma voz que envía la aplicación, quedó en sincronía (0,47; 24 ms) y costó 1.487 créditos con un 50 % de descuento. La API de ese modelo no admite descripción ni correcciones escritas; la web, sí.
+Una toma cantada de 5,7 s con `creatify-aurora-2`, hecha desde la web de ElevenLabs con la misma foto y la misma voz que envía la aplicación, quedó en sincronía (0,47; 24 ms) y costó 1.487 créditos con un 50 % de descuento. Una segunda, a medio cuerpo con micrófono y con descripción escrita, midió 0,47 y 0 ms por el mismo precio. La API de ese modelo no admite descripción ni correcciones escritas; la web, sí.
 
 ⚠ **Sin probar con claves reales:** la generación de vídeo desde la propia aplicación. Los conectores de Veo y Runway siguen sus SDK oficiales, porque su documentación no era accesible desde aquí; la documentación pública de Veo describe de otra forma el envío de la primera imagen, así que es lo primero que hay que comprobar.
 

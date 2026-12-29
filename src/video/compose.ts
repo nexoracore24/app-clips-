@@ -91,7 +91,7 @@ export function subtitles(p: { w: number; h: number; from: number; to: number; l
   const top = p.lines.some((l) => l.end > p.from && l.start < p.from + titleEnd), y = Math.round(p.h * (tall ? 0.09 : 0.07)), up = (dy: number) => top ? `\\an7\\pos(${side},${y + size(dy)})` : '';
   if (p.title) { say('Cancion', 0.6, titleEnd, `{\\fad(400,400)${up(0)}}${plain(p.title.song)}`); say('Artista', 0.6, titleEnd, `{\\fad(400,400)${up(74)}}${plain(p.title.artist)}`); }
   p.lines.forEach((l, i) => {
-    const a = Math.max(l.start - 0.25, p.lines[i - 1]?.end ?? 0, p.from), b = Math.min(l.end + 0.35, p.lines[i + 1]?.start ?? Infinity, p.to);
+    const a = Math.max(l.start - 0.25, p.lines[i - 1]?.end ?? 0, p.from), next = p.lines[i + 1], b = Math.min(l.end + 0.35, next ? Math.max(l.end, next.start - 0.25) : Infinity, p.to); // cada frase se va cuando entra la siguiente
     if (b - a < 0.2) return;
     let t = a; const text = l.words.map((w) => { const wait = Math.max(0, Math.round((w.start - t) * 100)), dur = Math.max(1, Math.round((w.end - Math.max(w.start, t)) * 100)); t = Math.max(t, w.start) + dur / 100; return `${wait ? `{\\k${wait}}` : ''}{\\kf${dur}}${plain(w.text)}`; }).join(' ');
     say('Letra', a - p.from, b - p.from, text);

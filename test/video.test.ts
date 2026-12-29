@@ -114,6 +114,9 @@ test('Letra: LRC, alineación palabra por palabra y subtítulos', () => {
   const t = toLines(LYRICS, spoken(8)); assert.deepEqual(t.map((x) => [x.text, x.start, x.end]), [['Luna de papel', 8, 10.8], ['que no se apaga', 11, 14.8], ['baila conmigo hoy', 15, 17.8]]);
   const s = subtitles({ w: 1920, h: 1080, from: 0, to: 24, lines: [{ ...t[0]!, words: [{ text: '{\\b1}Luna', start: 8, end: 9 }] }], title: null });
   assert.match(s, /\{\\k25\}\{\\kf100\}b1Luna/); assert.match(s, /0:00:07\.75/);
+  const near = [[1, 3], [3.3, 5], [5.05, 7]].map(([start, end]) => ({ start: start!, end: end!, words: [{ text: 'la', start: start!, end: end! }] }));
+  const at = (x: string) => x.split(':').reduce((s, v) => s * 60 + Number(v), 0), shown = subtitles({ w: 1080, h: 1920, from: 0, to: 8, lines: near as any }).split('\n').filter((l) => l.startsWith('Dialogue')).map((l) => l.split(',').slice(1, 3).map(at));
+  assert.equal(shown.length, 3); shown.slice(1).forEach((l, i) => assert.ok(l[0]! >= shown[i]![1]!, 'dos frases no se pisan'));
   const u = subtitles({ w: 1080, h: 1920, from: 8, to: 13, lines: t, title: { artist: 'Ayra', song: 'Luna' } });
   assert.match(u, /an7\\pos\(86,173\)\}Luna/); assert.ok(u.includes(',Letra,'), 'el rótulo no tapa la letra');
   assert.deepEqual(unzip(zip({ 'vocals.mp3': Buffer.from('hola') })).map((f) => [f.name, f.data.toString()]), [['vocals.mp3', 'hola']]);
