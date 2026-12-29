@@ -12,7 +12,7 @@ Sello de artistas virtuales con su propio gestor de redes sociales. Los artistas
 
 ## Ponerlo en marcha
 
-Hace falta un servidor con Docker y un dominio que apunte a él.
+Sin terminal, desde el móvil: [instalar sin terminal](docs/DESPLIEGUE.md#instalar-sin-terminal). A mano hace falta un servidor con Docker y un dominio que apunte a él.
 
 ```bash
 cp .env.example .env   # rellena lo obligatorio
@@ -39,14 +39,14 @@ npm run typecheck
 
 | Carpeta | Contenido |
 |---|---|
-| `src/core` | Base de datos, cola de trabajos, planificador, cifrado, medios |
+| `src/core` | Base de datos, cola de trabajos, planificador, cifrado, claves, gastos, copia externa, medios |
 | `src/social` | Un conector por red, cuentas y tokens, publicación, analítica |
 | `src/visual` | Identidad visual, generadores de imagen, verificación del rostro, formatos |
 | `src/video` | Análisis de la canción, voz y letra, guion, tomas, medida de labios y montaje |
 | `src/music` | Letras, grabación, versiones y discografía |
 | `src/autopilot` | Producciones de principio a fin, presupuesto y repetición |
 | `src/artists` | Ficha de identidad e IA |
-| `ops` | Copia y recuperación |
+| `ops` | Instalación, actualización, copia y recuperación |
 | `src/api`, `public` | API e interfaz web |
 
 Para añadir una red se escribe un `Connector` (`src/social/types.ts`) y se registra en `src/social/registry.ts`. Para añadir un generador de imágenes, un `ImageProvider` en `src/visual/providers`; de vídeo, un `VideoProvider` en `src/video/providers`; de música, un `MusicProvider` en `src/music/providers`.

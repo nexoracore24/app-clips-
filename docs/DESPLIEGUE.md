@@ -6,6 +6,23 @@
 
 Un servidor de 8 núcleos y 16 GB, sin GPU, y ElevenLabs Creator. Unos **45 $ al mes fijos**, más unos **3 a 5 $ por canción con videoclip y clips**.
 
+## Instalar sin terminal
+
+Se puede hacer desde el iPhone.
+
+1. Crea una cuenta en Hetzner Cloud y pulsa **Add Server**.
+2. Elige Ubuntu 24.04, el servidor recomendado abajo y una dirección IPv4.
+3. En **Cloud config** pega el contenido de [`ops/servidor.yaml`](../ops/servidor.yaml) y cambia la línea `CLAVE` por una contraseña tuya de 10 caracteres o más, sin espacios, comillas, `$` ni `\`.
+4. Crea el servidor y espera unos 10 minutos. La dirección es la IP con guiones: `https://203-0-113-7.sslip.io`.
+5. Entra, ve a **Motor**, cambia la contraseña y guarda las **frases de recuperación** fuera de la app.
+6. Pon las demás claves en **Conexiones**.
+
+La dirección `sslip.io` es gratuita y sirve para empezar. Para dar de alta las redes conviene un dominio propio: TikTok pide verificarlo y Google puede exigirlo. Se pone en la línea `DOMINIO`.
+
+El servidor busca una versión nueva cada noche a las 04:30 UTC. Antes hace una copia y, si la versión nueva no arranca, vuelve a la anterior. Instala lo que haya en la rama del repositorio: protege esa cuenta de GitHub con verificación en dos pasos.
+
+**Sin probar:** la instalación en un servidor de Hetzner de verdad. Se ensayó con los mismos contenedores, sin la descarga de paquetes del sistema.
+
 ## 1. Arquitectura
 
 ```
@@ -99,7 +116,7 @@ Repetir una toma o una canción cuesta lo mismo otra vez.
 
 ## 6. Variables y claves
 
-Van en `.env`, en el servidor (`.env.example` las explica todas). Nunca por chat ni en el repositorio.
+Las de motores, redes, avisos y copia externa se ponen en **Conexiones**, dentro de la app. También pueden ir en `.env`, en el servidor (`.env.example` las explica todas); si están en los dos sitios manda la de la app. Nunca por chat ni en el repositorio.
 
 | Grupo | Variables |
 |---|---|
@@ -142,12 +159,21 @@ docker compose start app
 
 Probado el 29-12-2026 con los datos reales de Ayra: se destruyó la base, se recuperó y los 35 archivos salieron idénticos. Con una contraseña equivocada no toca nada.
 
-**Falta al contratar:** llevar el volumen `backups` fuera del servidor cada día, con una herramienta que cifre, como restic. Los archivos multimedia no van cifrados en la copia local. Una vez al mes conviene hacer una recuperación de prueba.
+**Copia fuera del servidor:** se activa en **Conexiones → Copia fuera del servidor** con un almacén compatible con S3. Sube cifrada la última base y los archivos nuevos, y avisa si pasan 48 horas sin salir. No borra nada del almacén.
+
+**Recuperar en un servidor nuevo:** instálalo con las mismas `ENCRYPTION_KEY` y `BACKUP_PASSPHRASE`, añade los cuatro datos `S3_*` a `.env` y ejecuta:
+
+```bash
+docker compose run --rm --user root app node src/main.ts traer-copia
+docker compose stop app && docker compose run --rm --no-deps backup restore && docker compose start app
+```
+
+La ida y la vuelta están probadas con un almacén simulado y la firma se comprobó con el ejemplo oficial de Amazon; falta hacerlo con uno real. Una vez al mes conviene una recuperación de prueba.
 
 ## 9. Vigilancia
 
-- La página **Motor** enseña disco, cola, fallos, última copia y gasto del piloto.
-- Con `ALERT_URL`, los avisos llegan al móvil: copia atrasada, disco lleno, publicaciones con retraso, cuentas por reconectar y producciones que te necesitan.
+- La página **Motor** enseña disco, cola, fallos, última copia y gasto del mes.
+- Con **Avisos en el móvil**, en Conexiones, los avisos llegan al móvil: copia atrasada, disco lleno, publicaciones con retraso, cuentas por reconectar y producciones que te necesitan.
 - El vigilante externo debe consultar `https://TU-DOMINIO/api/health?full=1`: responde 503 si algo falla, sin enseñar datos.
 - Docker reinicia lo que se cierre y limita el tamaño de los registros.
 
@@ -158,7 +184,7 @@ Probado el 29-12-2026 con los datos reales de Ayra: se destruyó la base, se rec
 3. fal.ai con poco saldo y una foto animada de 8 segundos.
 4. Registrar la app en Meta, Google y TikTok. Es lo más lento: sus revisiones no dependen de nosotros.
 5. Conectar un artista y publicar una prueba.
-6. Copia externa y vigilante.
+6. Copia externa (Conexiones) y vigilante.
 7. Piloto con «Yo apruebo cada paso». Cuando convenza, solo.
 
 **Probado aquí:** los cuatro contenedores arrancan juntos, con HTTPS, control de salud y la primera copia hecha sola.

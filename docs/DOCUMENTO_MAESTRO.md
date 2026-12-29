@@ -14,49 +14,56 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 8. Los labios siguen la voz de la canción: el artista solo canta a cámara donde de verdad se canta.
 9. Ningún vídeo de pago se genera sin que alguien acepte antes los segundos exactos.
 
-## Estado
+## Progreso, 29-12-2026
 
-✅ hecho · 🟡 parcial · ⬜ pendiente
+«Probado» significa ejecutado de verdad. Lo que solo ha pasado pruebas automáticas con servicios simulados está en «pendiente de credenciales».
 
-| Requisito | Estado | Detalle |
+### Terminado y probado
+
+| Módulo | Qué | Cómo se probó |
 |---|---|---|
-| Artista propio: ficha, fotos, referencias, voz, vestuario, canciones, portadas, vídeos | ✅ | Los cambios de identidad guardan la versión anterior |
-| Artista inventado por la IA: nombre, historia, personalidad, sonido, descripción visual | ✅ | Nace como propuesta y se aprueba |
-| Identidad visual: referencias por ángulo, rasgos fijos y versiones | ✅ | |
-| Rostro coherente entre imágenes | 🟡 | Se refuerza, se mide y se repite si falla; ningún generador lo garantiza al 100 % |
-| Cuerpo, cabello y vestuario coherentes | 🟡 | Van en cada petición; su comprobación es visual |
-| Fotografías, portadas, promoción y escenarios, sueltos o en colección | 🟡 | Falta probar los conectores con una clave real |
-| Material para Instagram, TikTok, YouTube y Facebook | ✅ | Recorte automático al aprobar |
-| Rostro automático para artistas de la IA | ✅ | Tres propuestas; eliges una |
-| Aprobar, rechazar y regenerar imágenes | ✅ | Siempre decide una persona, también en modo automático |
-| Biblioteca visual permanente | ✅ | Con petición, generador y versión de identidad de cada imagen |
-| Imágenes preparadas para videoclips | ✅ | `video-kit` |
-| Generar logotipos | ⬜ | Se pueden subir |
-| Escribir letras originales | ✅ | Probado con el servicio real de ElevenLabs, sin coste |
-| Escribir con ChatGPT o con Claude | ✅ | Letra real escrita por ChatGPT desde la app en 18 s. Los demás textos usan la misma conexión, probada solo con respuestas simuladas |
-| Grabar canciones con voz | 🟡 | ElevenLabs Music, Google Lyria y MiniMax. El motor de ElevenLabs está probado con una canción real de 1 minuto: voz, banda y mezcla. Se grabó por su conector y se guardó, reprodujo y descargó en la app; falta grabar una con el botón de la app. Suno no abre su servicio a otras aplicaciones: sus canciones se suben a mano |
-| Discografía: versiones, sencillos, EP y álbumes | ✅ | La subida a Spotify la hace una distribuidora |
-| Animar mi foto en un paso | 🟡 | Foto y canción, y sale el vídeo. Falta probarlo con una clave de fal.ai |
-| Piloto automático: de la canción a los resultados | 🟡 | Probado entero con servicios simulados en las pruebas; falta una vuelta con claves reales y redes conectadas |
-| Guion del videoclip al ritmo de la canción | ✅ | Con IA o sin ella |
-| Labios encajados con la música y la letra | 🟡 | Se generan desde la voz sola, se miden y se corrigen; falta probarlo con un vídeo generado de verdad |
-| Escenas animadas y vídeo propio | 🟡 | Falta probar los conectores con una clave real |
-| Edición: cortes, planos, letra en pantalla, color y rótulo | ✅ | |
-| Montaje 16:9, 9:16, borrador y adelanto | ✅ | Se publica solo lo aprobado |
-| Vídeos cortos para redes en serie, sin coste por vídeo | ✅ | Momentos, planos, letra, aprobación y calendario |
-| Crear los perfiles en las redes | 🟡 | Ninguna API oficial permite abrir cuentas: se crean a mano y se conectan |
-| Conexión OAuth y tokens cifrados con renovación automática | ✅ | |
-| Varios artistas y varias cuentas | ✅ | |
-| Textos, títulos y hashtags adaptados a cada red | ✅ | Con IA o a mano |
-| Calendario, planificador, cola, workers, reintentos y registro | ✅ | |
-| Publicar en Instagram, Facebook, YouTube y TikTok | ✅ | Falta probarlo con cuentas reales |
-| Estadísticas, seguidores y comparativas | ✅ | Artista, canción, red, formato y hora |
-| Número de comentarios | ✅ | Leer y responder comentarios: ⬜ |
-| Recomendaciones y aplicarlas a lo siguiente | ✅ | Desde 5 publicaciones con datos |
-| Campañas | 🟡 | Agrupan publicaciones; falta su informe |
-| Avisos | ✅ | En la app y, con `ALERT_URL`, en el móvil |
-| Panel con todos los artistas y comprobación de cada conexión | ✅ | |
-| Copias cifradas, recuperación y vigilancia | ✅ | Recuperación probada; [plan de despliegue](DESPLIEGUE.md) |
+| Artistas | Crear uno propio o que la IA lo invente; ficha, fotos, versiones | Artista inventado por ChatGPT real |
+| Música | Letra, estilo, crítica y reescritura; subir canciones propias o de Suno; discografía | ChatGPT real: letra completa en 20 s, 1 céntimo |
+| Música | Separar la voz y colocar la letra palabra por palabra | ElevenLabs real, canción de 4:54 |
+| Agentes | Director, compositor, crítico y community manager | ChatGPT real. El analista espera a tener datos reales |
+| Videoclips | Guion al ritmo, montaje 16:9 y 9:16, letra en pantalla, borradores | Canción real; montaje de 4:54 |
+| Editor propio | Cortes, dividir y unir, cámara, transiciones, color y texto por escena, vídeo propio | Pruebas automáticas con montaje real de FFmpeg |
+| Viral Clip Factory | Clips en serie desde la canción, con gancho, letra y calendario, sin coste | Canción real |
+| Textos para redes | Uno distinto por red, con título y hashtags | ChatGPT real, cuatro redes |
+| Respuestas a comentarios | Propuesta de la IA; envía siempre una persona | ChatGPT real, incluido un comentario trampa |
+| Costes | Registro de cada gasto y límite mensual para toda la app | Gasto real de ChatGPT apuntado |
+| Seguridad | Claves cifradas desde la app, cambio de contraseña, frases de recuperación | Clave real de OpenAI comprobada desde la pantalla |
+| Servidor | Instalación sin terminal, copia nocturna, actualización con vuelta atrás si falla | Ensayo completo en contenedores; falta en un servidor contratado |
+| iPhone y ordenador | Todas las páginas; se puede añadir a la pantalla de inicio | Emulación de iPhone; falta en un iPhone real |
+
+### Desarrollado, pendiente de credenciales o de una prueba de pago
+
+| Módulo | Qué | Qué falta |
+|---|---|---|
+| Producción musical | Grabar con el botón de la app | Aceptar el gasto de una canción. El motor ya grabó una real de 1 minuto por su conector |
+| Imágenes | Rostros, portadas, escenas y logotipos | Aceptar el gasto de una imagen |
+| Animar fotos y videoclips con canto | Movimiento del cuerpo y labios, medida y corrección | Clave de fal.ai con saldo |
+| Publicar en Instagram, Facebook, TikTok y YouTube | Conexión, calendario, reintentos sin duplicar | Servidor con HTTPS y una app registrada en cada red |
+| Comentarios | Leer y contestar en Instagram, Facebook y YouTube | Lo mismo |
+| Analítica, campañas y optimización | Métricas, comparativas, informe por campaña, recomendaciones aplicadas | Publicaciones reales |
+| Piloto automático | De la idea a los resultados | Todo lo anterior |
+| Copia fuera del servidor | Cifrada, en cualquier almacén S3 | Una cuenta de almacenamiento |
+
+### Pendiente de desarrollo
+
+- Usuarios separados: hoy hay una sola contraseña para toda la app.
+- Repartir el montaje entre varios servidores. Con uno basta para empezar.
+
+### Bloqueado por terceros
+
+| Qué | Por qué | Alternativa |
+|---|---|---|
+| Suno dentro de la app | Su servicio para otras apps es solo para socios | «Hacerla en Suno» y subir el audio |
+| Crear perfiles en las redes | Ninguna API oficial lo permite | Crearlos a mano y conectarlos |
+| TikTok público y automático | Exige pasar su auditoría y consentimiento en cada vídeo | Borrador en TikTok y un toque |
+| Comentarios de TikTok | Su API no los da | Contestar en su app |
+| Subir a Spotify y Apple Music | Solo a través de una distribuidora | Descargar audio, portada y datos |
+| Rostro idéntico garantizado | Ningún generador lo asegura | Se mide y se repite una vez si falla |
 
 ## Decisiones
 
@@ -65,8 +72,12 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 - **TikTok directo siempre pide aprobación**, incluso en modo automático: TikTok exige consentimiento en cada vídeo.
 - **Etiqueta de contenido IA activada por defecto** en Instagram, TikTok y YouTube.
 
-## Siguiente fase propuesta
+- **Una persona contesta los comentarios.** La IA solo propone.
+- **El límite mensual manda sobre todo**, también sobre el piloto. Se aparta el dinero antes de pedir.
 
-1. Hacer una escena cantada con ElevenLabs (por API exige el plan Pro) con una canción y un artista reales.
-2. Conectar cuentas reales y hacer la primera publicación en cada red.
-3. Música y voz.
+## Orden para llegar a la primera publicación real
+
+1. Servidor ([sin terminal](DESPLIEGUE.md#instalar-sin-terminal)).
+2. Claves en **Conexiones**: ElevenLabs, ChatGPT y fal.ai.
+3. Una canción corta grabada desde la app y una foto animada de 8 segundos.
+4. YouTube, la red más sencilla de dar de alta, y primera publicación. Después Instagram y Facebook, y TikTok en borradores.

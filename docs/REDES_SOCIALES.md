@@ -37,3 +37,16 @@ La versión de Graph API es v26.0 y se cambia con `META_GRAPH_VERSION`.
 - ⚠ Antes, los proyectos sin auditar solo podían subir en privado; la documentación actual dice que ya no. La app avisa si YouTube deja el vídeo con otra privacidad.
 - La retención llega con uno o dos días de retraso.
 - [videos.insert](https://developers.google.com/youtube/v3/docs/videos/insert) · [Cupos](https://developers.google.com/youtube/data/determine_quota_cost)
+
+## Comentarios
+
+| Red | Leer y contestar | Permiso |
+|---|---|---|
+| Instagram | Sí | `instagram_business_manage_comments` |
+| Facebook | Sí | `pages_read_user_content` y `pages_manage_engagement` |
+| YouTube | Sí; cada respuesta gasta 50 unidades del cupo diario | `youtube.force-ssl` |
+| TikTok | No lo permite su API | |
+
+Se consultan cada hora los dos primeros días y cada seis horas hasta el mes. Las cuentas conectadas antes de añadir estos permisos hay que volver a conectarlas; la página **Comentarios** lo avisa. Si se pierde la respuesta de la red al contestar, queda «Sin confirmar» y no se repite sola.
+
+Fuentes: [Instagram](https://developers.facebook.com/documentation/instagram-platform/comment-moderation) · [Facebook](https://developers.facebook.com/docs/graph-api/reference/object/comments) · [YouTube](https://developers.google.com/youtube/v3/docs/comments/insert)
