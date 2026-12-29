@@ -85,6 +85,8 @@ La gama CX tiene poca disponibilidad*. La alternativa de Hetzner con la misma me
 | Animar una foto, 15 s | 0,95 a 2,65 $ | |
 | Crear el rostro de un artista | 1 $ aprox. | Una sola vez |
 
+Medido el 29-12-2026: 1 minuto de canción por el conector de ElevenLabs gastó 376 créditos. Ese conector tiene descuento de lanzamiento; el precio directo, que es el que usa la app, sigue sin medir.
+
 La canción y la voz gastan unos 5.500 créditos de ElevenLabs. Los 122.797 de tu plan Creator dan para unas 20 al mes **sin pagar más**, si no los usas en otra cosa.
 
 | Artista | Al mes, además del fijo |

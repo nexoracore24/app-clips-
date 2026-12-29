@@ -19,6 +19,10 @@ El nombre del artista no se envía al motor. ElevenLabs rechazó «Ayra» porque
 
 **Suno** solo admite socios elegidos en una beta cerrada. Los servicios que ofrecen «API de Suno» no son oficiales y no se usan. Una canción hecha allí se sube a mano desde la ficha del artista.
 
+### Derechos con ElevenLabs Creator
+
+Según sus [condiciones de Eleven Music](https://elevenlabs.io/eleven-music-model-specific-terms), consultadas a través de un buscador el 29-12-2026: uso comercial dentro y fuera de internet, distribución en plataformas de streaming y sin obligación de citar a ElevenLabs. Quedan fuera cine, televisión, radio y videojuegos de estudio. Hay que cumplir lo que cada plataforma pida sobre avisar de que es IA.
+
 ## Animar mi foto
 
 Foto + canción → la app separa la voz, elige un momento cantado entero, lo corta entre frases, pide al motor que la foto cante y se mueva, mide los labios, corrige el desfase y monta el vídeo con la canción original. Necesita `FAL_KEY` (Kling Avatar, Aurora u OmniHuman). Exige confirmar que se tiene permiso para usar la foto.
