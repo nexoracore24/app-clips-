@@ -9,12 +9,13 @@ const { buildServer } = await import('../src/api/server.ts');
 const { closeDb, db, one, rows } = await import('../src/core/db.ts');
 const { ingest, mediaPath } = await import('../src/core/media.ts');
 const { llm } = await import('../src/artists/ai.ts');
-const { analyze, compareLips, RATE, vowels } = await import('../src/video/audio.ts');
+const { analyze, compareLips, locate, RATE, vowels } = await import('../src/video/audio.ts');
 const { cuts } = await import('../src/video/plan.ts');
 const { parseLrc, toLines, unzip } = await import('../src/video/song.ts');
 const { takeStart } = await import('../src/video/engine.ts');
 const { cover, shortText, subtitles } = await import('../src/video/compose.ts');
 const { alike, LENGTHS, moments, planShorts, repeats, shoot, TOO_ALIKE, random } = await import('../src/video/shorts-plan.ts');
+const { cutFrame, HOOK_TOP } = await import('../src/video/cuts.ts');
 const { spread } = await import('../src/video/shorts.ts');
 
 const app = await buildServer(), url = await app.listen({ port: 0, host: '127.0.0.1' });
@@ -24,7 +25,7 @@ const req = async (p: string, body?: unknown, method = body === undefined ? 'GET
   return { status: r.status, data: await r.json().catch(() => ({})) as any, headers: r.headers };
 };
 const ok = async (...a: Parameters<typeof req>) => { const r = await req(...a); assert.equal(r.status, 200, `${a[0]}: ${JSON.stringify(r.data)}`); return r.data; };
-const use = (...k: string[]) => { for (const x of ['ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'RUNWAYML_API_SECRET', 'FAL_KEY', 'VIDEO_MODEL', 'LIPSYNC_MODEL']) delete process.env[x]; for (const x of k) process.env[x] = 'clave'; };
+const use = (...k: string[]) => { for (const x of ['ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'RUNWAYML_API_SECRET', 'FAL_KEY', 'MOTOR_URL', 'MOTOR_KEY', 'VIDEO_MODEL', 'LIPSYNC_MODEL']) delete process.env[x]; for (const x of k) process.env[x] = 'clave'; };
 before(async () => { cookie = (await req('login', { password: 'secreta' })).headers.get('set-cookie')!.split(';')[0]!; });
 beforeEach(async () => { use('ELEVENLABS_API_KEY'); network(unexpected); await db().query('DELETE FROM jobs'); await db().query(`UPDATE video_takes SET created_at=now()-interval '2 days'`); });
 after(async () => { await app.close(); await closeDb(); });
@@ -216,6 +217,15 @@ test('Si se pierde la respuesta de una toma no se repite sola; un bloqueo se exp
   await ok(`videoclips/${d.clip.id}/takes`, { sceneIds: [scene.id], seconds: d.todo.seconds, feedback: 'más cerca' }); await drain(); assert.match((await last()).error_message, /bloqueado/); assert.deepEqual((await last()).spec.feedback, ['más cerca']);
 });
 
+test('Motor propio: manda foto y voz, espera, recoge el vídeo y respeta su tope', async () => {
+  use('ELEVENLABS_API_KEY', 'FAL_KEY', 'MOTOR_KEY'); process.env.MOTOR_URL = 'https://x--motor.modal.run/'; const s = await setup(), d = await clip(s, { sing: 1 }), scene = d.scenes.find((x: any) => x.mode === 'lipsync'); await ok(`scenes/${scene.id}`, { image_asset_id: s.close.id }, 'PATCH');
+  const e = await ok(`videoclips/${d.clip.id}/estimate`, { sceneIds: [scene.id] }), last = async () => (await clipOf(d.clip.id)).scenes.find((x: any) => x.id === scene.id).takes[0]; let n = 0, sent: any;
+  network((r) => r.method === 'POST' ? (sent = r, json({ id: 'fc-1' })) : r.url.pathname.endsWith('/archivo') ? bin(fs.readFileSync(fixture('persona1-canta.mp4'))) : json({ estado: n++ ? 'listo' : 'haciendo' }));
+  await ok(`videoclips/${d.clip.id}/takes`, { seconds: e.seconds }); await drain(); const t = await last(); assert.equal(t.status, 'review', t.error_message); assert.equal(t.provider, 'propio');
+  assert.equal(sent.url.href, 'https://x--motor.modal.run/videos'); assert.equal(sent.headers.get('authorization'), 'Bearer clave'); assert.ok(calls.every((c) => c.url.host === 'x--motor.modal.run'), 'la clave no sale a otro sitio');
+  network(() => json({ detail: 'Tu motor ha llegado al tope de 10 horas de este mes. No se ha gastado nada.' }, 429)); await ok(`videoclips/${d.clip.id}/takes`, { sceneIds: [scene.id], seconds: e.seconds }); await drain(); assert.match((await last()).error_message, /tope de 10 horas/); assert.equal(calls.length, 1, 'no insiste');
+});
+
 test('fal.ai: enseña el precio, sube foto y voz, canta y no cobra dos veces', async () => {
   use('ELEVENLABS_API_KEY', 'FAL_KEY'); const s = await setup(), d = await clip(s, { sing: 1, hd: true }), scene = d.scenes.find((x: any) => x.mode === 'lipsync'); await ok(`scenes/${scene.id}`, { image_asset_id: s.close.id }, 'PATCH');
   const todo = (await clipOf(d.clip.id)).todo, e = await ok(`videoclips/${d.clip.id}/estimate`, { sceneIds: [scene.id] }), last = async () => (await clipOf(d.clip.id)).scenes.find((x: any) => x.id === scene.id).takes[0];
@@ -316,6 +326,33 @@ test('Textos de los vídeos cortos: gancho, cierre y palabra resaltada; nada fue
   const ass = shortText({ w: 1080, h: 1920, from: 8, to: 17, lines: toLines(LYRICS, spoken(8)), style: 'words', hook: '¿Quién {eres}?', credit: 'Luna · Papel', ending: 'Ya disponible' }), d = ass.split('\n').filter((x) => x.startsWith('Dialogue'));
   assert.ok(d[0]!.includes('¿Quién eres?')); assert.ok(!ass.includes('Luna · Papel')); assert.ok(ass.includes('Ya disponible')); assert.equal(d.filter((x) => x.includes(',Grande,')).length, 9, 'una por palabra cantada dentro del vídeo');
   for (const x of d) assert.ok(x.split(',')[2]! <= '0:00:09.00', x);
+});
+
+test('Más cortes: encuentra en qué segundo de la canción empieza un trozo, y no se lo inventa', () => {
+  const mix = drums.map((v, i) => v + voice[i]!), at = Math.round(9.3 * RATE), part = voice.slice(at, at + 8 * RATE), hit = locate(mix, part)!;
+  assert.ok(hit.sure, JSON.stringify(hit)); assert.ok(Math.abs(hit.from - 9.3) < 0.005, `${hit.from}`);
+  const lead = new Float32Array(8 * RATE); lead.set(mix.slice(0, 6 * RATE), 2 * RATE); assert.ok(Math.abs(locate(mix, lead)!.from + 2) < 0.005, 'el vídeo puede empezar antes que la canción');
+  let n = 5; const noise = Float32Array.from({ length: 8 * RATE }, () => { n = n * 16807 % 2147483647; return n / 1073741823 - 1; }); assert.equal(locate(mix, noise)!.sure, false); assert.equal(locate(mix, new Float32Array(8 * RATE)), null);
+});
+
+test('Más cortes: cada versión acerca más, deja sitio a la frase del principio y no se sale del vídeo', () => {
+  const head = { x: 0.36, y: 0.2, w: 0.2, h: 0.13 }, f = cutFrame(1080, 1920, 9 / 16, head, 'full'), m = cutFrame(1080, 1920, 9 / 16, head, 'medium'), c = cutFrame(1080, 1920, 9 / 16, head, 'close');
+  assert.deepEqual([f.w, f.h], [1, 1]); assert.ok(c.w < m.w && m.w < f.w);
+  for (const x of [m, c]) { assert.ok(Math.abs(x.w - x.h) < 1e-9, 'sin deformar'); assert.ok((head.y - head.h * 0.3 - x.y) / x.h > HOOK_TOP + 0.045, 'el texto no toca la cara'); }
+  for (const h of [{ x: 0, y: 0, w: 0.1, h: 0.05 }, { x: 0.9, y: 0.9, w: 0.1, h: 0.1 }]) for (const cut of ['full', 'medium', 'close'] as const) for (const [w, hh] of [[1080, 1920], [1920, 1080], [864, 1152]] as const) { const x = cutFrame(w, hh, 9 / 16, h, cut); assert.ok(x.x >= 0 && x.y >= 0 && x.x + x.w <= 1 + 1e-9 && x.y + x.h <= 1 + 1e-9); assert.ok(Math.abs(x.w * w / (x.h * hh) - 9 / 16) < 1e-6); }
+});
+
+test('Más cortes, de principio a fin: tres versiones de un vídeo que ya canta, en su sitio y sin gastar', async () => {
+  const s = await setup(); await db().query('UPDATE songs SET lyric_lines=$2 WHERE id=$1', [s.song.id, JSON.stringify(toLines(LYRICS, spoken(8)))]);
+  const f = path.join(tmp, 'canta-entero.mp4'); execFileSync('ffmpeg', ['-v', 'error', '-y', '-loop', '1', '-framerate', '25', '-i', fixture('persona1.jpg'), '-ss', '8.5', '-t', '9', '-i', voiceFile, '-vf', 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-t', '9', f]);
+  const v = await ingest(fs.createReadStream(f), { artistId: s.a.id, title: 'canta', aiGenerated: true }); assert.ok((await ok(`artists/${s.a.id}/shorts/material?songId=${s.song.id}`)).singers.some((x: any) => x.id === v.id));
+  const body = { songId: s.song.id, videoId: v.id, hooks: ['Uno', 'Dos'] }, made = await ok(`artists/${s.a.id}/shorts/cuts`, body); assert.equal(made.made, 3, made.why); assert.ok(Math.abs(made.fromMs - 8500) < 60, `${made.fromMs}`);
+  assert.equal((await req(`artists/${s.a.id}/shorts/cuts`, body)).status, 409, 'un doble toque no duplica'); await drain();
+  const l = await rows('SELECT * FROM shorts WHERE song_id=$1', [s.song.id]); assert.deepEqual(l.map((x) => x.status), ['review', 'review', 'review'], l.map((x) => x.error_message).join()); assert.deepEqual(l.map((x) => x.lyrics).sort(), ['box', 'karaoke', 'words']); assert.deepEqual(l.map((x) => x.hook).sort(), ['Dos', 'Uno', 'Uno']);
+  for (const x of l) { const [vid, au] = probe(mediaPath((await one('SELECT file FROM assets WHERE id=$1', [x.asset_id])).file)); assert.deepEqual([vid.width, vid.height], [1080, 1920]); assert.ok(Math.abs(Number(au.duration) - (x.to_ms - x.from_ms) / 1000) < 0.08); }
+  assert.equal((await req(`shorts/${l[0]!.id}/again`, {})).status, 409); await ok(`shorts/${l[0]!.id}`, { hook: 'Tres' }, 'PATCH'); await drain(); assert.equal((await one('SELECT status FROM shorts WHERE id=$1', [l[0]!.id])).status, 'review');
+  const mute = await video(s.a.id); await db().query('UPDATE assets SET duration_ms=9000 WHERE id=$1', [mute.id]); const r = await req(`artists/${s.a.id}/shorts/cuts`, { songId: s.song.id, videoId: l[1]!.asset_id }); assert.equal(r.status, 400, 'un corte ya montado no vale de origen');
+  assert.equal(calls.length, 0, 'ninguna llamada de pago');
 });
 
 test('Los vídeos programados alternan momentos y canciones', () => {

@@ -54,6 +54,7 @@ Sin ElevenLabs también se puede: sube la voz sola y la letra en LRC.
 |---|---|---|
 | ElevenLabs | `ELEVENLABS_API_KEY`: voz y letra con Creator; vídeo por API, solo con Pro o superior | Separar la voz, colocar la letra, cantar desde imagen (`creatify-aurora-2`) o sobre vídeo (`eleven_lipsync_v1`) y animar (`veo-3.1`) |
 | fal.ai | `FAL_KEY`, pago por uso | Cantar desde imagen: `fal-ai/creatify/aurora` (720p, hasta 59 s) o `fal-ai/bytedance/omnihuman/v1.5` (1080p hasta 29 s) |
+| [Motor propio](MOTOR_PROPIO.md) | `MOTOR_URL` y `MOTOR_KEY` | Cantar desde imagen con un modelo abierto. Sin estrenar |
 | Google Veo | `GEMINI_API_KEY` | Animar |
 | Runway | `RUNWAYML_API_SECRET` | Animar |
 
@@ -78,6 +79,16 @@ En **Vídeos para redes** eliges canción y cuántos (hasta 30 por tanda, sin l�
 5. **Aprobar y programar.** Solo se programan los aprobados, repartidos por días y horas y alternando momentos. A TikTok llegan como borrador.
 
 Los vídeos propios sueltos solo se mezclan si los eliges: si mueven la boca, no seguirán la canción. El vídeo que se rehace o se descarta se borra del disco. En una máquina de 4 núcleos, cada uno tarda entre medio minuto y dos minutos.
+
+### Sacar más cortes
+
+De un vídeo en el que el artista ya canta (con sonido y sin letra puesta) salen hasta tres: entero, medio cuerpo y primer plano, cada uno con un estilo de letra. No genera nada nuevo ni cuesta nada.
+
+1. **Sitio en la canción.** Compara el sonido del vídeo con la canción y, si hace falta, con la voz sola. Si no coincide en un único sitio, no monta nada y lo dice. Si el vídeo es mudo, se escribe el minuto a mano.
+2. **Encuadre.** Mira el rostro en siete momentos del vídeo y recorta dejando sitio encima del pelo para la frase del principio. Sin rostro claro solo sale la versión entera.
+3. **Sonido.** Pone la canción original, a -14 LUFS.
+
+El primer plano amplía la imagen hasta 1,9 veces, así que pierde algo de nitidez.
 
 **Probado de verdad:** seis vídeos con una canción de 4:54, tres imágenes y dos tomas cantadas.
 

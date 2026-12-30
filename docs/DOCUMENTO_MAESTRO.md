@@ -30,6 +30,7 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 | Videoclips | Guion al ritmo, montaje 16:9 y 9:16, letra en pantalla, borradores | Canción real; montaje de 4:54 |
 | Editor propio | Cortes, dividir y unir, cámara, transiciones, color y texto por escena, vídeo propio | Pruebas automáticas con montaje real de FFmpeg |
 | Viral Clip Factory | Clips en serie desde la canción, con gancho, letra y calendario, sin coste | Canción real. También con una sola foto en cada vídeo |
+| Sacar más cortes | De un vídeo en el que ya canta salen tres, colocados solos en la canción, sin coste | Vídeo real de 55,6 s con la canción real de 6:30 |
 | Textos para redes | Uno distinto por red, con título y hashtags | ChatGPT real, cuatro redes |
 | Respuestas a comentarios | Propuesta de la IA; envía siempre una persona | ChatGPT real, incluido un comentario trampa |
 | Costes | Registro de cada gasto y límite mensual para toda la app | Gasto real de ChatGPT apuntado |
@@ -43,6 +44,7 @@ Recoge las actualizaciones «Artistas y sistema propio de redes sociales», «Id
 |---|---|---|
 | Imágenes | Rostros, portadas, escenas y logotipos | Aceptar el gasto de una imagen |
 | Animar fotos y videoclips con canto | Movimiento del cuerpo y labios, medida y corrección | Clave de fal.ai con saldo |
+| [Motor propio de vídeo](MOTOR_PROPIO.md) | Modelo abierto que hace cantar una foto, con tope mensual | Cuenta de Modal y una primera prueba: no se ha ejecutado nunca |
 | Publicar en Instagram, Facebook, TikTok y YouTube | Conexión, calendario, reintentos sin duplicar | Servidor con HTTPS y una app registrada en cada red |
 | Comentarios | Leer y contestar en Instagram, Facebook y YouTube | Lo mismo |
 | Analítica, campañas y optimización | Métricas, comparativas, informe por campaña, recomendaciones aplicadas | Publicaciones reales |

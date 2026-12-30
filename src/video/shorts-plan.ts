@@ -1,3 +1,4 @@
+import type { Box } from '../visual/faces.ts';
 import type { Analysis } from './audio.ts';
 import { energyAt, type Motion, type Pace } from './plan.ts';
 import { sung, type Line } from './song.ts';
@@ -8,7 +9,7 @@ export interface Still { id: string; framings: { zoom: number; /** Rostro tan gr
 export interface Anchor { assetId: string; from: number; to: number; at: number }
 /** Vídeo que vale para cualquier momento. */
 export interface Loose { id: string; seconds: number }
-export interface Shot { startMs: number; endMs: number; assetId: string; kind: 'image' | 'video'; atMs: number; motion: Motion; zoom: number; transition: 'cut' | 'flash' }
+export interface Shot { startMs: number; endMs: number; assetId: string; kind: 'image' | 'video'; atMs: number; motion: Motion; zoom: number; transition: 'cut' | 'flash'; /** Encuadre fijo dentro del vídeo, de 0 a 1. */ crop?: Box }
 export interface Moment { from: number; to: number }
 export interface Plan extends Moment { shots: Shot[] }
 export interface Material { analysis: Analysis; lines: Line[]; ranges: [number, number][]; title: string; stills: Still[]; anchors: Anchor[]; loose: Loose[]; pace: Pace }

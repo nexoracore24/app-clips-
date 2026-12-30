@@ -143,6 +143,21 @@ export function matchVoice(mix: Float32Array, voice: Float32Array): { offset: nu
   return { offset: lag / rate, match: top };
 }
 
+/** Busca un trozo grabado dentro de la canción entera. `sure`: coincide en un único sitio, o es idéntico. */
+export function locate(song: Float32Array, clip: Float32Array): { from: number; match: number; sure: boolean } | null {
+  const D = 5, rate = RATE / D, small = (x: Float32Array) => { const y = new Float32Array(Math.floor(x.length / D)); for (let i = 0; i < y.length; i++) { let s = 0; for (let k = 0; k < D; k++) s += x[i * D + k]!; y[i] = s / D; } return y; };
+  const a = small(song), b = small(clip), N = a.length, M = b.length; let eb = 0; for (const v of b) eb += v * v; if (M < rate * 2 || eb / M < 1e-7) return null;
+  let n = 1; while (n < N + M) n <<= 1;
+  const ar = new Float64Array(n), ai = new Float64Array(n), br = new Float64Array(n), bi = new Float64Array(n); ar.set(a); br.set(b); fft(ar, ai); fft(br, bi);
+  // a · conj(b), y la inversa se hace conjugando a la entrada.
+  for (let i = 0; i < n; i++) { const r = ar[i]! * br[i]! + ai[i]! * bi[i]!, m = ai[i]! * br[i]! - ar[i]! * bi[i]!; ar[i] = r; ai[i] = -m; } fft(ar, ai);
+  const sum = new Float64Array(N + 1); for (let i = 0; i < N; i++) sum[i + 1] = sum[i]! + a[i]! ** 2;
+  const first = -Math.round(rate * 5), last = N - Math.round(rate * 3), score = (l: number) => { const e = sum[Math.min(N, Math.max(0, l + M))]! - sum[Math.max(0, l)]!; return ar[l < 0 ? l + n : l]! / n / Math.sqrt(Math.max(e, sum[N]! * 0.02 * M / N) * eb); };
+  let top = -1, at = 0; for (let l = first; l < last; l++) { const s = score(l); if (s > top) { top = s; at = l; } }
+  let next = 0; for (let l = first; l < last; l++) if (Math.abs(l - at) > rate / 2) next = Math.max(next, score(l));
+  return { from: at / rate, match: top, sure: top >= 0.9 || (top >= 0.12 && top >= next * 1.25) };
+}
+
 /** Volumen de la voz, `fps` valores por segundo. */
 export function envelope(x: Float32Array, fps: number): number[] {
   const n = RATE / fps; return Array.from({ length: Math.floor(x.length / n) }, (_, i) => { let t = 0; const a = Math.floor(i * n), b = Math.floor((i + 1) * n); for (let k = a; k < b; k++) t += x[k]! ** 2; return Math.sqrt(t / (b - a)); });

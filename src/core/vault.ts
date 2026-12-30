@@ -24,6 +24,8 @@ export const GROUPS: Group[] = [
     fields: [['OPENAI_API_KEY', 'Clave', true]], check: () => get('https://api.openai.com/v1/models', { authorization: `Bearer ${E('OPENAI_API_KEY')}` }) },
   { id: 'anthropic', label: 'Claude (Anthropic)', what: 'Alternativa a ChatGPT para escribir.', url: 'https://platform.claude.com/settings/keys', steps: ['Crea una clave en la consola de Anthropic.'],
     fields: [['ANTHROPIC_API_KEY', 'Clave', true]], check: () => get('https://api.anthropic.com/v1/models', { 'x-api-key': E('ANTHROPIC_API_KEY'), 'anthropic-version': '2023-06-01' }) },
+  { id: 'motor', label: 'Motor propio', what: 'Hace que tus artistas canten y se muevan, en tu cuenta de Modal y con el saldo que regala cada mes.', url: 'https://modal.com/signup', steps: ['Instálalo una vez con la guía «Motor propio».', 'Copia aquí la dirección que acaba en modal.run y la clave que elegiste.'],
+    fields: [['MOTOR_URL', 'Dirección'], ['MOTOR_KEY', 'Clave', true]], check: () => get(`${E('MOTOR_URL').replace(/\/+$/, '')}/estado`, { authorization: `Bearer ${E('MOTOR_KEY')}` }) },
   { id: 'fal', label: 'fal.ai', what: 'Hace que tus artistas canten y se muevan en vídeo.', url: 'https://fal.ai/dashboard/keys', steps: ['Crea una cuenta en fal.ai y añade saldo.', 'En «Keys» crea una clave de tipo API.'],
     fields: [['FAL_KEY', 'Clave', true]],
     // Consulta un encargo que no existe: con una clave mala responde 401; con una buena, que no lo encuentra. No crea ni cobra nada.
@@ -84,7 +86,7 @@ export async function saveKeys(id: string, values: Record<string, string>) {
   for (const n of names) {
     const v = (values[n] ?? '').trim(); if (!v) { if (!process.env[n]) throw new UserError(`Falta: ${ENTRIES.get(n)!.label}.`); continue; }
     if (/\s/.test(v) || v.length > 2000) throw new UserError(`${ENTRIES.get(n)!.label}: tiene espacios o es demasiado larga. Cópiala otra vez.`);
-    if (n === 'ALERT_URL' && !v.startsWith('https://')) throw new UserError('La dirección tiene que empezar por https://');
+    if ((n === 'ALERT_URL' || n === 'MOTOR_URL') && !v.startsWith('https://')) throw new UserError('La dirección tiene que empezar por https://');
     next[n] = v;
   }
   if (!Object.keys(next).length) throw new UserError('Pega la clave antes de guardar.');

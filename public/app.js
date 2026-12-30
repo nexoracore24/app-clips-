@@ -206,6 +206,15 @@ const pages = {
           ${m.photos.length > 1 && html`<p class="small"><b>Qué fotos usar.</b> Si no marcas ninguna, se usan todas.</p><div class="assets">${m.photos.map((x) => html`<figure><label><img class="thumb" loading="lazy" src="/api/assets/${x.id}/thumb" alt="${x.title}"><input type="checkbox" name="image" value="${x.id}"> <span class="small">${x.title}</span></label></figure>`)}</div>`}
           ${m.videos.length > 0 && html`<p class="small"><b>Vídeos tuyos para mezclar.</b> Elige solo los que no muevan la boca: en ellos los labios no seguirían la canción.</p><div class="assets">${m.videos.map((x) => html`<figure><label><img class="thumb" loading="lazy" src="/api/assets/${x.id}/thumb" alt=""><input type="checkbox" name="video" value="${x.id}"> <span class="small">${x.title}</span></label></figure>`)}</div>`}</details>
         <button class="p" style="margin-top:12px" ${can ? '' : 'disabled'}>Crear vídeos</button></form>
+      <form class="card" data-submit="cutVideo" data-id="${a.id}" data-song="${song.id}"><h2>Sacar más cortes</h2>
+        <p class="small">De un vídeo en el que ${a.name} ya canta «${song.title}» salen tres: entero, medio cuerpo y primer plano, cada uno con la letra de otra forma. No cuesta nada.</p>
+        ${m.singers.length > 0 && html`<label>Vídeo<select name="video"><option value="">Subir uno nuevo</option>${m.singers.map((x) => html`<option value="${x.id}">${x.title} · ${Math.round(x.duration_ms / 1000)} s</option>`)}</select></label>`}
+        <label>Vídeo nuevo<input type="file" name="file" accept="video/*"></label>
+        <p class="small mute">Que tenga sonido y no lleve letra puesta. La app escucha en qué parte de la canción va.</p>
+        <label>Una frase para empezar cada vídeo, una por línea<textarea name="hooks" rows="3" placeholder="Si lo dejas vacío, sale el nombre del artista y de la canción"></textarea></label>
+        <details data-keep><summary>Más opciones</summary><div>${[['full', 'Entero'], ['medium', 'Medio cuerpo'], ['close', 'Primer plano']].map(([k, l]) => html`<label class="check"><input type="checkbox" name="cut" value="${k}" checked>${l}</label>`)}</div>
+          <label>En qué momento de la canción empieza<input name="at" placeholder="Solo si el vídeo no tiene sonido. Ej.: 1:16" pattern="\\d{1,2}:\\d{2}([.,]\\d+)?"></label><label>Texto al final<input name="ending" maxlength="90"></label></details>
+        <button class="p">Sacar más cortes</button></form>
       <div id="shorts">${shortsView()}</div>`;
   }],
   videoclips: ['Videoclips', async (p) => {
@@ -471,10 +480,10 @@ function songCard(s, audios, open) {
 const SHORT = { queued: 'En cola', rendering: 'Montando', review: 'Por aprobar', approved: 'Aprobado', failed: 'Falló' };
 function shortCard(s) {
   const V = S.status.video, busy = ['queued', 'rendering'].includes(s.status), opts = (l, v) => l.map((x) => html`<option value="${x.id}" ${x.id === v ? 'selected' : ''}>${x.label}</option>`), used = s.posts.length > 0;
-  return html`<div class="card"><div class="row"><b class="grow small">${s.song} · ${clock(s.from_ms)} · ${Math.round((s.to_ms - s.from_ms) / 1000)} s</b><span class="tag ${{ approved: 'ok', failed: 'err', review: 'warn' }[s.status] ?? ''}">${SHORT[s.status]}${s.status === 'rendering' ? ` ${Math.round(s.progress * 100)} %` : ''}</span></div>
+  return html`<div class="card"><div class="row"><b class="grow small">${s.song} · ${clock(s.from_ms)} · ${Math.round((s.to_ms - s.from_ms) / 1000)} s${s.cut && ` · ${{ full: 'Entero', medium: 'Medio cuerpo', close: 'Primer plano' }[s.cut]}`}</b><span class="tag ${{ approved: 'ok', failed: 'err', review: 'warn' }[s.status] ?? ''}">${SHORT[s.status]}${s.status === 'rendering' ? ` ${Math.round(s.progress * 100)} %` : ''}</span></div>
     ${s.asset_id && html`<video class="shot short" controls playsinline preload="none" poster="/api/assets/${s.asset_id}/thumb" src="/api/assets/${s.asset_id}/file" style="aspect-ratio:${s.width}/${s.height}"></video>`}${s.error_message && html`<p class="small">${s.error_message}</p>`}
     ${s.posts.map((x) => html`<p class="small"><a href="#publicaciones?id=${x.id}">${plat(x.platform).label}</a> · ${STATUS[x.status][0].toLowerCase()} · ${date(x.at)}</p>`)}
-    <div class="row">${s.status === 'review' && html`<button class="p" data-act="shortReview" data-id="${s.id}" data-v="approve">Aprobar</button>`}${!busy && !used && html`<button data-act="shortReview" data-id="${s.id}" data-v="reject" data-ask="Se borrará este vídeo. ¿Continuar?">Descartar</button><button data-act="shortAgain" data-id="${s.id}">Otra versión</button>`}${s.asset_id && html`<a href="/api/assets/${s.asset_id}/file" download="${s.song} ${clock(s.from_ms).replace(':', '.')}.mp4">Descargar</a>`}</div>
+    <div class="row">${s.status === 'review' && html`<button class="p" data-act="shortReview" data-id="${s.id}" data-v="approve">Aprobar</button>`}${!busy && !used && html`<button data-act="shortReview" data-id="${s.id}" data-v="reject" data-ask="Se borrará este vídeo. ¿Continuar?">Descartar</button>`}${!busy && !used && !s.cut && html`<button data-act="shortAgain" data-id="${s.id}">Otra versión</button>`}${s.asset_id && html`<a href="/api/assets/${s.asset_id}/file" download="${s.song} ${clock(s.from_ms).replace(':', '.')}.mp4">Descargar</a>`}</div>
     ${!busy && !used && html`<details data-keep><summary>Cambiar textos</summary><form data-submit="short" data-id="${s.id}"><label>Texto al empezar<input name="hook" maxlength="90" value="${s.hook}" placeholder="Nombre y canción"></label><label>Texto al final<input name="ending" maxlength="90" value="${s.ending}"></label>
       <div class="row"><label class="grow">Letra<select name="lyrics">${opts(V.lyricStyles, s.lyrics)}</select></label><label class="grow">Color<select name="look">${opts(V.looks, s.look)}</select></label></div><label>Texto de la publicación<textarea name="caption" maxlength="2000">${s.caption}</textarea></label><button>Guardar</button><p class="small mute">Si cambia algo de lo que se ve, se monta de nuevo y hay que volver a aprobarlo.</p></form></details>`}</div>`;
 }
@@ -679,6 +688,18 @@ const submits = {
   async newShorts(f, d) {
     const r = await api(`artists/${d.id}/shorts`, { songId: f.get('songId'), count: Number(f.get('count')), length: f.get('length'), format: f.get('format'), pace: f.get('pace'), ...(f.get('lyrics') ? { lyrics: f.get('lyrics') } : {}), look: f.get('look'), hooks: f.get('hooks').split('\n').map((x) => x.trim()).filter(Boolean), ending: f.get('ending'), videoIds: f.getAll('video'), solo: !!f.get('solo'), imageIds: f.getAll('image') });
     toast(r.why ? `Montando ${r.made} de ${r.asked}. ${r.why}` : `Montando ${r.made} ${r.made === 1 ? 'vídeo' : 'vídeos'}.`); document.activeElement?.blur(); await refreshShorts(); return false;
+  },
+  async cutVideo(f, d) {
+    let videoId = f.get('video'); const file = f.get('file'), t = f.get('at').trim().replace(',', '.').split(':');
+    if (!f.getAll('cut').length) throw new Error('Marca al menos una versión.');
+    if (!videoId) {
+      if (!file?.size) throw new Error('Elige un vídeo o sube uno nuevo.');
+      const b = new FormData(); b.set('file', file); toast('Subiendo el vídeo…'); const a = await api(`artists/${d.id}/assets?kind=photo&ai=1`, b);
+      if (a.kind !== 'video') { await api(`assets/${a.id}`, undefined, 'DELETE').catch(() => {}); throw new Error('Eso no es un vídeo.'); } videoId = a.id;
+    }
+    toast('Escuchando en qué parte de la canción va…');
+    const r = await api(`artists/${d.id}/shorts/cuts`, { songId: d.song, videoId, cuts: f.getAll('cut'), hooks: f.get('hooks').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 3), ending: f.get('ending'), ...(t.length === 2 ? { startAt: Number(t[0]) * 60 + Number(t[1]) } : {}) });
+    toast(`Montando ${r.made} ${r.made === 1 ? 'corte' : 'cortes'} desde el ${clock(r.fromMs)} de la canción.${r.why ? ` ${r.why}` : ''}`); document.activeElement?.blur(); await refreshShorts(); return false;
   },
   async short(f, d) { await api(`shorts/${d.id}`, Object.fromEntries(['hook', 'ending', 'lyrics', 'look', 'caption'].map((k) => [k, f.get(k)])), 'PATCH'); toast('Guardado.'); await refreshShorts(); return false; },
   async shortSchedule(f) {

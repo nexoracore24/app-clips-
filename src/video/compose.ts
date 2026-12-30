@@ -26,7 +26,7 @@ export const frame = (ms: number) => Math.round(ms * FPS / 1000);
 export interface Segment {
   kind: 'image' | 'video' | 'blank'; file?: string; width?: number; height?: number; face?: Box | null; motion: Motion;
   /** Segundo del vídeo de origen en el que empieza. Negativo: se congela el primer fotograma. */
-  from: number; frames: number; /** Encuadre más cerrado sobre la misma imagen. */ zoom?: number; /** Color propio de la escena, en vez del general. */ look?: Look; fadeIn?: 'black' | 'white'; fadeOut?: boolean;
+  from: number; frames: number; /** Encuadre más cerrado sobre la misma imagen. */ zoom?: number; /** Encuadre fijo de un vídeo, de 0 a 1. */ crop?: Box; /** Color propio de la escena, en vez del general. */ look?: Look; fadeIn?: 'black' | 'white'; fadeOut?: boolean;
 }
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)), even = (n: number) => 2 * Math.round(n / 2), n4 = (n: number) => n.toFixed(5);
 
@@ -62,7 +62,8 @@ function filters(s: Segment, W: number, H: number, look: Look): string {
       `perspective=x0=${e(...L, 'W')}:y0=${e(...T, 'H')}:x1=${e(...R, 'W')}:y1=${e(...T, 'H')}:x2=${e(...L, 'W')}:y2=${e(...B, 'H')}:x3=${e(...R, 'W')}:y3=${e(...B, 'H')}:interpolation=cubic:eval=frame`, `scale=${W}:${H}`);
   } else if (s.kind === 'video') {
     const cx = s.face ? s.face.x + s.face.w / 2 : 0.5, cy = s.face ? s.face.y + s.face.h / 2 : 0.5, start = Math.max(0, -s.from);
-    out.push(`fps=${FPS}`, `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos`, `crop=${W}:${H}:'clip(iw*${n4(cx)}-ow/2,0,iw-ow)':'clip(ih*${n4(cy)}-oh*0.42,0,ih-oh)'`, `tpad=start_mode=clone:start_duration=${start.toFixed(3)}:stop_mode=clone:stop_duration=2`);
+    if (s.crop) out.push(`crop=iw*${n4(s.crop.w)}:ih*${n4(s.crop.h)}:iw*${n4(s.crop.x)}:ih*${n4(s.crop.y)}`);
+    out.push(`fps=${FPS}`, `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos`, ...(s.crop && s.crop.w < 0.9 ? ['unsharp=5:5:0.5'] : []), `crop=${W}:${H}:'clip(iw*${n4(cx)}-ow/2,0,iw-ow)':'clip(ih*${n4(cy)}-oh*0.42,0,ih-oh)'`, `tpad=start_mode=clone:start_duration=${start.toFixed(3)}:stop_mode=clone:stop_duration=2`);
   }
   if (LOOKS[look].vf && s.kind !== 'blank') out.push(LOOKS[look].vf);
   if (s.fadeIn) out.push(`fade=t=in:s=0:n=${Math.min(s.fadeIn === 'white' ? 7 : 14, s.frames)}:color=${s.fadeIn}`);
@@ -113,8 +114,8 @@ export function subtitles(p: { w: number; h: number; from: number; to: number; l
 export const LYRIC_STYLES = { karaoke: 'Se ilumina al cantar', words: 'Palabras grandes', box: 'Frase con fondo', none: 'Sin letra' } as const;
 export type LyricStyle = keyof typeof LYRIC_STYLES;
 /** Textos de un vídeo corto: gancho arriba, letra en la zona que las redes no tapan y cierre opcional. */
-export function shortText(p: { w: number; h: number; from: number; to: number; lines: Line[]; style: LyricStyle; hook: string; credit: string; ending: string }): string {
-  const u = Math.min(p.w, p.h) / 1080, tall = p.h > p.w, size = (n: number) => Math.round(n * u), side = Math.round(p.w * 0.1), low = Math.round(p.h * (tall ? 0.26 : 0.1)), top = Math.round(p.h * (tall ? 0.12 : 0.07)), len = p.to - p.from;
+export function shortText(p: { w: number; h: number; from: number; to: number; lines: Line[]; style: LyricStyle; hook: string; credit: string; ending: string; /** Altura de la frase del principio, de 0 a 1. */ hookTop?: number }): string {
+  const u = Math.min(p.w, p.h) / 1080, tall = p.h > p.w, size = (n: number) => Math.round(n * u), side = Math.round(p.w * 0.1), low = Math.round(p.h * (tall ? 0.26 : 0.1)), top = Math.round(p.h * (p.hookTop ?? (tall ? 0.12 : 0.07))), len = p.to - p.from;
   const style = (name: string, px: number, align: number, v: number, box = false, line = 2) => `Style: ${name},Inter,${size(px)},&H00FFFFFF,&H70FFFFFF,${box ? '&H30000000' : '&H50000000'},&H64000000,-1,0,0,0,100,100,0,0,${box ? 3 : 1},${(box ? 14 : line) * u},${box ? 0 : (2 * u).toFixed(1)},${align},${side},${side},${v},1`;
   const out = ['[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${p.w}`, `PlayResY: ${p.h}`, 'WrapStyle: 0', 'ScaledBorderAndShadow: yes', '', '[V4+ Styles]', 'Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding',
     style('Letra', 70, 2, low, false, 3), style('Caja', 62, 2, low, true), style('Grande', 104, 2, low, false, 5), style('Gancho', 72, 8, top, false, 4), style('Credito', 46, 8, top), '', '[Events]', 'Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text'];
@@ -140,7 +141,12 @@ export function shortText(p: { w: number; h: number; from: number; to: number; l
   return out.join('\n');
 }
 
-export interface Montage { segments: Segment[]; format: Frame; draft: boolean; look: Look; audio: Asset; from: number; to: number; excerpt: boolean; ass: string | null; onProgress(p: number): Promise<unknown> }
+/** Lleva un trozo a -14 LUFS sin que sature. */
+async function loudness(file: string, from: number, length: number): Promise<string> {
+  const { stderr } = await run('ffmpeg', ['-hide_banner', '-nostats', '-ss', from.toFixed(3), '-t', length.toFixed(3), '-i', file, '-map', '0:a:0', '-af', 'ebur128', '-f', 'null', '-'], { maxBuffer: 1 << 26 }), now = Number([...stderr.matchAll(/I:\s+(-?[\d.]+) LUFS/g)].at(-1)?.[1]);
+  return `volume=${(Number.isFinite(now) && now > -60 ? clamp(-14 - now, -12, 12) : 0).toFixed(1)}dB,alimiter=limit=0.84:level=false`;
+}
+export interface Montage { segments: Segment[]; format: Frame; draft: boolean; look: Look; audio: Asset; from: number; to: number; excerpt: boolean; ass: string | null; /** Sube o baja la canción hasta el volumen habitual de las redes. */ level?: boolean; onProgress(p: number): Promise<unknown> }
 /** Devuelve la ruta de un archivo temporal que quien llama debe borrar. */
 export async function compose(m: Montage): Promise<string> {
   const { w, h } = sizeOf(m.format, m.draft), dir = cacheDir(), id = randomUUID(), parts: string[] = [];
@@ -150,10 +156,11 @@ export async function compose(m: Montage): Promise<string> {
   try {
     await fsp.writeFile(path.join(dir, list), parts.map((p) => `file '${p}'`).join('\n'));
     if (m.ass) await fsp.writeFile(path.join(dir, ass), m.ass);
+    const af = [...(m.level ? [await loudness(mediaPath(m.audio.file), m.from, length)] : []), ...(m.excerpt ? [`afade=t=in:d=0.1,afade=t=out:st=${Math.max(0, length - 0.6).toFixed(2)}:d=0.6`] : [])].join(',');
     // Se ejecuta dentro de la carpeta para usar nombres simples: los filtros interpretan «:» y las comillas de las rutas.
     await run('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-ss', m.from.toFixed(3), '-t', length.toFixed(3), '-i', mediaPath(m.audio.file), '-map', '0:v:0', '-map', '1:a:0',
       ...(m.ass ? ['-vf', `ass=${ass}`, ...X264, ...(m.draft ? ['-preset', 'ultrafast', '-crf', '26'] : ['-preset', config.videoFast ? 'ultrafast' : 'medium', '-crf', '18'])] : ['-c:v', 'copy']),
-      ...(m.excerpt ? ['-af', `afade=t=in:d=0.1,afade=t=out:st=${Math.max(0, length - 0.6).toFixed(2)}:d=0.6`] : []), '-c:a', 'aac', '-b:a', m.draft ? '192k' : '320k', '-movflags', '+faststart', out], { cwd: dir, timeout: 60 * 60_000 });
+      ...(af ? ['-af', af] : []), '-c:a', 'aac', '-b:a', m.draft ? '192k' : '320k', '-movflags', '+faststart', out], { cwd: dir, timeout: 60 * 60_000 });
     return path.join(dir, out);
   } catch (e) { await fsp.rm(path.join(dir, out), { force: true }); throw e; } finally { for (const f of [list, ass]) await fsp.rm(path.join(dir, f), { force: true }); }
 }

@@ -27,7 +27,7 @@ interface Take { id: string; scene_id: string | null; artist_id: string; mode: M
 const busy = ['queued', 'generating'];
 /** Margen de voz antes y después de cada toma: permite corregir desfases y retocar cortes sin volver a pagar. */
 const HANDLE = 400, PAD = 450;
-const POLL_MS = 8000, GIVE_UP_MS = 40 * 60_000, LIP_FPS = 25;
+const POLL_MS = 8000, GIVE_UP_MS = 40 * 60_000, SLOW_MS = 120 * 60_000, LIP_FPS = 25;
 
 export async function clipById(id: string) { const c = await one('SELECT * FROM videoclips WHERE id=$1', [id]); if (!c) throw new UserError('Videoclip no encontrado', 404); return c; }
 const scenesOf = (clipId: string, c?: import('pg').PoolClient) => rows<Scene>(`SELECT s.*, g.status AS image_status FROM video_scenes s LEFT JOIN image_generations g ON g.id=s.image_generation_id WHERE s.clip_id=$1 ORDER BY s.start_ms`, [clipId], c);
@@ -273,7 +273,7 @@ export const takeHandler: Handler = {
     if (!asset) {
       const { provider, model } = pickVideoModel(t.mode as 'animate' | 'lipsync', `${t.provider}:${t.model}`, !!s.videoId);
       const file = await paidCall({
-        label: provider.label, state: t.state, cost: { artistId: t.artist_id, kind: 'video', label: `${t.mode === 'lipsync' ? 'Escena cantada' : 'Escena animada'}, ${Math.ceil(t.seconds)} s`, usd: (model.usd ?? config.videoUsd) * t.seconds, estimated: !model.usd }, giveUpMs: GIVE_UP_MS, keep: {}, save: (st, calls) => update(t.id, 'state=$2, calls=greatest(calls+$3,0)', [st, calls]), poll: (id) => provider.poll(id),
+        label: provider.label, state: t.state, cost: { artistId: t.artist_id, kind: 'video', label: `${t.mode === 'lipsync' ? 'Escena cantada' : 'Escena animada'}, ${Math.ceil(t.seconds)} s`, usd: (model.usd ?? config.videoUsd) * t.seconds, estimated: !model.usd }, giveUpMs: provider.id === 'propio' ? SLOW_MS : GIVE_UP_MS, keep: {}, save: (st, calls) => update(t.id, 'state=$2, calls=greatest(calls+$3,0)', [st, calls]), poll: (id) => provider.poll(id),
         start: async () => {
           const image = s.imageId ? await one<Asset>('SELECT * FROM assets WHERE id=$1', [s.imageId]) : null, source = s.videoId ? await one<Asset>('SELECT * FROM assets WHERE id=$1', [s.videoId]) : null;
           if (s.videoId ? !source : !image) throw new UserError('Se ha borrado la imagen o el vídeo de partida.');

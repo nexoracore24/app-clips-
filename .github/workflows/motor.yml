@@ -1,0 +1,33 @@
+name: Instalar el motor de vídeo
+on:
+  workflow_dispatch:
+  push:
+    paths: [motor/**, .github/workflows/motor.yml]
+permissions:
+  contents: read
+concurrency: motor
+jobs:
+  instalar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      MOTOR_KEY: ${{ secrets.MOTOR_KEY }}
+    steps:
+      - id: claves
+        run: |
+          if [ -n "$MODAL_TOKEN_ID" ] && [ -n "$MODAL_TOKEN_SECRET" ] && [ "${#MOTOR_KEY}" -ge 20 ]; then echo "listo=si" >> "$GITHUB_OUTPUT"
+          else echo "::notice::Faltan las claves del motor, o MOTOR_KEY tiene menos de 20 letras. Mira docs/MOTOR_PROPIO.md"; fi
+      - if: steps.claves.outputs.listo
+        uses: actions/checkout@v4
+      - if: steps.claves.outputs.listo
+        uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - if: steps.claves.outputs.listo
+        working-directory: motor
+        run: |
+          pip install -q modal==1.7.1
+          modal secret create empire-motor MOTOR_KEY="$MOTOR_KEY" --force > /dev/null
+          modal run motor.py::descargar
+          modal deploy motor.py

@@ -5,10 +5,11 @@ import { config } from '../core/config.ts';
 import { db } from '../core/db.ts';
 import { UserError } from '../core/errors.ts';
 import { LOOKS, LYRIC_STYLES } from './compose.ts';
+import { CUTS, type Cut } from './cuts.ts';
 import { clipById, createClip, createImages, createRender, createTakes, detail, editScene, listClips, mergeScene, nudge, replan, reviewRender, reviewTake, splitScene } from './engine.ts';
 import { MOTIONS, SINGABLE, VIDEO_SHOTS, type Motion } from './plan.ts';
 import { pickVideoModel, videoProviders } from './providers/registry.ts';
-import { createShorts, editShort, listShorts, MAX_SHORTS, reviewShorts, scheduleShorts, SHORT_FORMATS, shortsMaterial } from './shorts.ts';
+import { createShorts, cutVideo, editShort, listShorts, MAX_SHORTS, reviewShorts, scheduleShorts, SHORT_FORMATS, shortsMaterial } from './shorts.ts';
 import { attachVoice, editSong, prepareVoice, voiceToolsConfigured } from './song.ts';
 
 const id = z.uuid(), Id = z.object({ id });
@@ -72,6 +73,7 @@ export function videoRoutes(app: FastifyInstance) {
   app.get('/api/artists/:id/shorts/material', (req) => { const b = z.object({ songId: id, format: Format.default('9:16') }).parse(req.query); return shortsMaterial(Id.parse(req.params).id, b.songId, b.format); });
   app.post('/api/artists/:id/shorts', (req) => createShorts(Id.parse(req.params).id, z.object({ songId: id, count: z.number().int().min(1).max(MAX_SHORTS), length: z.enum(['short', 'medium', 'long', 'minute', 'mix']).default('mix'), format: Format.default('9:16'), pace: settings.pace.default('medium'),
     lyrics: z.union([Lyrics, z.literal('mix')]).default('mix'), look: z.union([Look, z.literal('mix')]).default('none'), hooks: z.array(text.min(1)).max(MAX_SHORTS).default([]), ending: text.default(''), videoIds: z.array(id).max(20).default([]), solo: z.boolean().default(false), imageIds: z.array(id).max(40).default([]) }).parse(req.body)));
+  app.post('/api/artists/:id/shorts/cuts', (req) => cutVideo(Id.parse(req.params).id, z.object({ songId: id, videoId: id, format: Format.default('9:16'), cuts: z.array(z.enum(Object.keys(CUTS) as [Cut])).min(1).max(3).default(['full', 'medium', 'close']), hooks: z.array(text.min(1)).max(3).default([]), ending: text.default(''), startAt: z.number().min(0).max(3600).optional() }).parse(req.body)));
   app.post('/api/artists/:id/shorts/schedule', (req) => scheduleShorts(Id.parse(req.params).id, z.object({ ids, accountIds: z.array(id).min(1).max(20), from: z.iso.date(), perDay: z.number().int().min(1).max(5).default(1), everyDays: z.number().int().min(1).max(30).default(1), hour: z.number().int().min(0).max(23).optional() }).parse(req.body)));
   app.post('/api/shorts/review', (req) => { const b = z.object({ ids, action: z.enum(['approve', 'reject']) }).parse(req.body); return reviewShorts(b.ids, b.action); });
   app.patch('/api/shorts/:id', async (req) => { await editShort(Id.parse(req.params).id, z.object({ hook: text.optional(), ending: text.optional(), caption: z.string().trim().max(2000).optional(), lyrics: Lyrics.optional(), look: Look.optional() }).parse(req.body)); return { ok: true }; });

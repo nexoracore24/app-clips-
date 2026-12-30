@@ -13,13 +13,14 @@ import type { Box } from '../visual/faces.ts';
 import { compareLips } from './audio.ts';
 import { clearOfHook, compose, cover, frame, shortText, sizeOf, type Look, type LyricStyle, type Segment } from './compose.ts';
 import { faceOf, takeStart } from './engine.ts';
+import { CUTS, HOOK_TOP, planCuts, type Cut } from './cuts.ts';
 import type { Pace } from './plan.ts';
 import type { Frame } from './providers/types.ts';
 import { LENGTHS, moments, planShorts, repeats, type Anchor, type Length, type Material, type Plan, type Shot } from './shorts-plan.ts';
 import { analysis, audioTask, songAudio, songById, type Line, type Voice } from './song.ts';
 
 export const MAX_SHORTS = 30;
-export interface ShortSettings { pace: Pace; lyrics: LyricStyle | 'mix'; look: Look | 'mix'; videoIds: string[]; /** Una sola imagen por vídeo. */ solo?: boolean; /** Vacío: todas. */ imageIds?: string[] }
+export interface ShortSettings { pace: Pace; lyrics: LyricStyle | 'mix'; look: Look | 'mix'; videoIds: string[]; /** Una sola imagen por vídeo. */ solo?: boolean; /** Vacío: todas. */ imageIds?: string[]; /** Sale de un vídeo en el que ya canta. */ cut?: Cut }
 export interface ShortRequest extends ShortSettings { productionId?: string; songId: string; count: number; length: Length; format: Frame; hooks: string[]; ending: string }
 interface Row { id: string; artist_id: string; song_id: string; format: Frame; from_ms: number; to_ms: number; shots: Shot[]; settings: ShortSettings; lyrics: LyricStyle; look: Look; hook: string; ending: string; caption: string; status: string; version: number; asset_id: string | null }
 
@@ -82,7 +83,9 @@ export async function shortsMaterial(artistId: string, songId: string, format: F
   const loose = await rows(`SELECT id, title, duration_ms FROM assets a WHERE artist_id=$1 AND kind='video' AND review='approved' AND duration_ms>1500 AND NOT EXISTS(SELECT 1 FROM video_renders r WHERE r.asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM shorts s WHERE s.asset_id=a.id)
       AND NOT EXISTS(SELECT 1 FROM video_takes t WHERE t.asset_id=a.id) AND NOT (id=ANY($2::uuid[])) ORDER BY created_at DESC LIMIT 40`, [artistId, m.anchors.map((x) => x.assetId)]);
   const photos = await rows('SELECT id, title FROM assets WHERE id=ANY($1::uuid[]) ORDER BY created_at DESC', [m.stills.map((x) => x.id)]);
-  return { images: m.stills.length, photos, animated: m.loose.length, singing: m.anchors.length, singingSeconds: Math.round(m.anchors.reduce((n, x) => n + x.to - x.from, 0)), synced: m.lines.length > 0, voice: m.ranges.length > 0, videos: loose };
+  const singers = await rows(`SELECT id, title, duration_ms, created_at FROM assets a WHERE artist_id=$1 AND kind='video' AND review='approved' AND duration_ms BETWEEN 5000 AND 180000 AND NOT EXISTS(SELECT 1 FROM video_renders r WHERE r.asset_id=a.id) AND NOT EXISTS(SELECT 1 FROM shorts s WHERE s.asset_id=a.id)
+      AND NOT EXISTS(SELECT 1 FROM video_takes t WHERE t.asset_id=a.id AND t.mode='animate') ORDER BY created_at DESC LIMIT 40`, [artistId]);
+  return { images: m.stills.length, photos, singers, animated: m.loose.length, singing: m.anchors.length, singingSeconds: Math.round(m.anchors.reduce((n, x) => n + x.to - x.from, 0)), synced: m.lines.length > 0, voice: m.ranges.length > 0, videos: loose };
 }
 
 // ---------- Crear
@@ -116,6 +119,26 @@ export async function createShorts(artistId: string, q: ShortRequest) {
   });
 }
 
+/** Varios cortes de un vídeo en el que el artista ya canta: mismo momento, distinto encuadre y letra. No genera nada nuevo. */
+export async function cutVideo(artistId: string, q: { songId: string; videoId: string; format: Frame; cuts: Cut[]; hooks: string[]; ending: string; startAt?: number }) {
+  const artist = await one('SELECT * FROM artists WHERE id=$1', [artistId]); if (artist?.status !== 'active') throw new UserError('Elige un artista activo.', 409);
+  const song = await songById(q.songId); if (song.artist_id !== artistId) throw new UserError('Esa canción no es de este artista.');
+  const video = await one<Asset>(`SELECT * FROM assets a WHERE id=$1 AND artist_id=$2 AND kind='video' AND review='approved' AND NOT EXISTS(SELECT 1 FROM shorts s WHERE s.asset_id=a.id)`, [q.videoId, artistId]);
+  if (!video) throw new UserError('Ese vídeo no es de este artista o no está aprobado.'); if ((video.duration_ms ?? 0) < 5000 || video.duration_ms! > 180_000) throw new UserError('El vídeo tiene que durar entre 5 segundos y 3 minutos.');
+  const audio = await songAudio(song), voice = (song.voice as Voice | null) && (await one('SELECT file FROM assets WHERE id=$1', [song.voice.assetId]))?.file, { plans, noFace } = await planCuts(song, audio, voice, video, q.format, [...new Set(q.cuts)], q.startAt);
+  return tx(async (c) => {
+    await c.query('SELECT 1 FROM songs WHERE id=$1 FOR UPDATE', [song.id]);
+    if (await one(`SELECT 1 FROM shorts WHERE song_id=$1 AND status IN ('queued','rendering') AND settings->>'cut' IS NOT NULL AND shots->0->>'assetId'=$2`, [song.id, video.id], c)) throw new UserError('Los cortes de ese vídeo ya se están montando.', 409);
+    const ids: string[] = [];
+    for (const [i, p] of plans.entries()) {
+      const startMs = Math.round(p.from * 1000), endMs = Math.round(p.to * 1000), plan: Plan = { from: p.from, to: p.to, shots: [{ startMs, endMs, assetId: video.id, kind: 'video', atMs: Math.round(p.at * 1000), motion: 'still', zoom: 1, transition: 'cut', crop: p.crop }] }, lyrics = song.lyric_lines?.length ? CUTS[p.cut].lyrics : 'none';
+      const s = await save(c, { artistId, songId: song.id, format: q.format, plan, settings: { pace: 'medium', lyrics, look: 'none', videoIds: [video.id], cut: p.cut }, lyrics, look: 'none', hook: q.hooks.length ? q.hooks[i % q.hooks.length]! : '', ending: q.ending, caption: captionOf(song, artist, plan) });
+      await queue(s!, c); ids.push(s!.id);
+    }
+    return { ids, made: ids.length, fromMs: Math.round(plans[0]!.from * 1000), why: noFace && ids.length < q.cuts.length ? 'No se ve bien el rostro, así que solo sale la versión entera.' : null };
+  });
+}
+
 export async function shortById(id: string, c?: import('pg').PoolClient) { const s = await one<Row>(`SELECT * FROM shorts WHERE id=$1${c ? ' FOR UPDATE' : ''}`, [id], c); if (!s) throw new UserError('Vídeo no encontrado', 404); return s; }
 /** El vídeo anterior solo se borra si no se ha usado en ninguna publicación. */
 async function drop(assetId: string | null) {
@@ -127,7 +150,8 @@ const usedIn = (assetId: string | null, c?: import('pg').PoolClient) => one(`SEL
 
 /** Cambia textos o aspecto. El pie de la publicación no obliga a montar de nuevo; el resto sí, y vuelve a necesitar aprobación. */
 export async function editShort(id: string, b: { hook?: string; ending?: string; caption?: string; lyrics?: LyricStyle; look?: Look }, again = false) {
-  const now = await shortById(id), song = await songById(now.song_id), m = again ? await material(song, now.format, now.settings.solo ? { ...now.settings, imageIds: [now.shots[0]!.assetId] } : now.settings) : null;
+  const now = await shortById(id); if (again && now.settings.cut) throw new UserError('Este corte sale de un solo vídeo. Cambia sus textos o saca más cortes de otro vídeo.', 409);
+  const song = await songById(now.song_id), m = again ? await material(song, now.format, now.settings.solo ? { ...now.settings, imageIds: [now.shots[0]!.assetId] } : now.settings) : null;
   const old = await tx(async (c) => {
     const s = await shortById(id, c); if (['queued', 'rendering'].includes(s.status)) throw new UserError('Se está montando. Espera a que termine.', 409);
     const visual = again || (['hook', 'ending', 'lyrics', 'look'] as const).some((k) => b[k] !== undefined && b[k] !== s[k]);
@@ -159,7 +183,7 @@ export async function reviewShorts(ids: string[], action: 'approve' | 'reject') 
   return { done };
 }
 
-export const listShorts = (artistId: string) => rows(`SELECT s.id, s.song_id, s.format, s.from_ms, s.to_ms, s.lyrics, s.look, s.hook, s.ending, s.caption, s.status, s.progress, s.asset_id, s.error_message, s.created_at, g.title AS song, a.width, a.height,
+export const listShorts = (artistId: string) => rows(`SELECT s.id, s.song_id, s.format, s.from_ms, s.to_ms, s.lyrics, s.look, s.hook, s.ending, s.caption, s.status, s.settings->>'cut' AS cut, s.progress, s.asset_id, s.error_message, s.created_at, g.title AS song, a.width, a.height,
     coalesce((SELECT json_agg(json_build_object('id', t.id, 'platform', x.platform, 'status', t.status, 'at', coalesce(t.published_at,t.scheduled_at)) ORDER BY t.scheduled_at) FROM post_assets p JOIN post_targets t ON t.post_id=p.post_id JOIN social_accounts x ON x.id=t.account_id WHERE p.asset_id=s.asset_id AND t.status<>'canceled'), '[]') AS posts
   FROM shorts s JOIN songs g ON g.id=s.song_id LEFT JOIN assets a ON a.id=s.asset_id WHERE s.artist_id=$1 AND s.status<>'rejected' ORDER BY s.created_at DESC, s.id LIMIT 200`, [artistId]);
 
@@ -174,10 +198,10 @@ export const shortHandler: Handler = {
       const a = assets.get(x.assetId); if (!a) throw new UserError('Una de las imágenes o tomas ya no está disponible. Pide otra versión.');
       const frames = frame(x.endMs - s.from_ms) - frame(x.startMs - s.from_ms), base = { motion: x.motion, frames, fadeIn: x.transition === 'flash' ? 'white' as const : undefined, fadeOut: i === s.shots.length - 1 };
       const face = x.kind === 'image' ? await faceOf(a) : null, under = !!face && h > w && x.startMs - s.from_ms < 3400;
-      segments.push(x.kind === 'image' ? { ...base, motion: under ? clearOfHook({ width: a.width!, height: a.height!, face: face!, zoom: x.zoom }, w / h, x.motion) : x.motion, from: 0, kind: 'image', file: a.file, width: a.width!, height: a.height!, face, zoom: x.zoom } : { ...base, from: x.atMs / 1000, kind: 'video', file: a.file, face: null });
+      segments.push(x.kind === 'image' ? { ...base, motion: under ? clearOfHook({ width: a.width!, height: a.height!, face: face!, zoom: x.zoom }, w / h, x.motion) : x.motion, from: 0, kind: 'image', file: a.file, width: a.width!, height: a.height!, face, zoom: x.zoom } : { ...base, from: x.atMs / 1000, kind: 'video', file: a.file, face: null, crop: x.crop });
     }
     const from = s.from_ms / 1000, to = s.to_ms / 1000;
-    const file = await compose({ segments, format: s.format, draft: false, look: s.look, audio, from, to, excerpt: true, ass: shortText({ w, h, from, to, lines: song.lyric_lines ?? [], style: s.lyrics, hook: s.hook, credit: `${artist.name} · ${song.title}`, ending: s.ending }),
+    const file = await compose({ segments, format: s.format, draft: false, look: s.look, audio, from, to, excerpt: true, level: !!s.settings.cut, ass: shortText({ w, h, hookTop: s.settings.cut && HOOK_TOP, from, to, lines: song.lyric_lines ?? [], style: s.lyrics, hook: s.hook, credit: `${artist.name} · ${song.title}`, ending: s.ending }),
       onProgress: (p) => db().query('UPDATE shorts SET progress=$2, updated_at=now() WHERE id=$1', [s.id, p]) });
     try {
       const a = await ingest(fs.createReadStream(file), { artistId: s.artist_id, title: `${artist.name} - ${song.title} (${Math.floor(from / 60)}.${String(Math.floor(from % 60)).padStart(2, '0')})`, aiGenerated: true, review: 'pending', format: s.format });
